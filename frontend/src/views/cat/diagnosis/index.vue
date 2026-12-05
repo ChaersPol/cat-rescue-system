@@ -49,16 +49,25 @@
 
       <div class="table-toolbar">
          <div class="toolbar-left">
-            <el-button v-if="canAddDiagnosis" type="primary" plain icon="Plus" @click="handleAdd" v-hasPermi="['cat:diagnosis:add']">新增</el-button>
+            <!-- 窄屏只留图标：四个带文字的按钮在手机上会换行，把下面的列表顶下去 -->
+            <el-button v-if="canAddDiagnosis" type="primary" plain icon="Plus" title="新增" @click="handleAdd" v-hasPermi="['cat:diagnosis:add']">
+               <span v-if="!isNarrow">新增</span>
+            </el-button>
             <template v-if="!mergeByCat">
-               <el-button type="success" plain icon="Edit" v-if="$route.meta.canRemove" :disabled="single" @click="handleUpdate" v-hasPermi="['cat:diagnosis:edit']">修改</el-button>
-               <el-button type="danger" plain icon="Delete" v-if="$route.meta.canRemove" :disabled="multiple" @click="handleDelete" v-hasPermi="['cat:diagnosis:remove']">删除</el-button>
-               <el-button type="warning" plain icon="Download" @click="handleExport" v-hasPermi="['cat:diagnosis:export']">导出</el-button>
+               <el-button type="success" plain icon="Edit" title="修改" v-if="$route.meta.canRemove" :disabled="single" @click="handleUpdate" v-hasPermi="['cat:diagnosis:edit']">
+                  <span v-if="!isNarrow">修改</span>
+               </el-button>
+               <el-button type="danger" plain icon="Delete" title="删除" v-if="$route.meta.canRemove" :disabled="multiple" @click="handleDelete" v-hasPermi="['cat:diagnosis:remove']">
+                  <span v-if="!isNarrow">删除</span>
+               </el-button>
+               <el-button type="warning" plain icon="Download" title="导出" @click="handleExport" v-hasPermi="['cat:diagnosis:export']">
+                  <span v-if="!isNarrow">导出</span>
+               </el-button>
             </template>
          </div>
          <div class="toolbar-right">
             <el-tooltip placement="top" content="关闭：一次就诊一行（查流水、统计医生工作量）；打开：一只猫一行，可展开看全部病史">
-               <span class="switch-label">按猫合并</span>
+               <span v-if="!isNarrow" class="switch-label">按猫合并</span>
             </el-tooltip>
             <el-switch v-model="mergeByCat" @change="onViewChange" />
             <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
@@ -67,15 +76,29 @@
 
       <!-- 流水视图：一次就诊一行 -->
       <el-table v-if="!mergeByCat" v-loading="loading" :data="list" @selection-change="handleSelectionChange">
-         <el-table-column type="selection" width="50" align="center" v-if="$route.meta.canRemove" />
-         <el-table-column label="序号" type="index" :index="i => $seqIndex(i, queryParams)" width="56" align="center" />
-         <el-table-column label="猫咪" align="left" prop="catId" min-width="180" :show-overflow-tooltip="true">
+         <!-- 窄屏先让位：勾选框、序号、次要列都收掉，宽度全给猫名/日期/诊断，
+               操作收进「更多」菜单，否则右侧固定列会把数据挤到屏幕外 -->
+         <el-table-column type="selection" width="50" align="center" v-if="!isNarrow && $route.meta.canRemove" />
+         <el-table-column label="序号" type="index" :index="i => $seqIndex(i, queryParams)" width="56" align="center" v-if="!isNarrow" />
+         <el-table-column label="猫咪" align="left" prop="catId" :min-width="isNarrow ? 158 : 180" :show-overflow-tooltip="!isNarrow">
             <template #default="scope">
-               {{ catLabel(scope.row.catId) }}
+               <div class="m-cat-line">
+                  <span>{{ catLabel(scope.row.catId) }}</span>
+                  <!-- 窄屏没有「更正」列，标记挂到猫名后面，免得看不出这条改过 -->
+                  <el-tag v-if="isNarrow && scope.row.correctionNote" size="small" type="warning" effect="plain" class="mobile-correct-tag">已更正</el-tag>
+               </div>
+               <!-- 窄屏把类型和诊断结果并到猫名下面，省掉两列宽度，一屏就能看到结果 -->
+               <div v-if="isNarrow" class="m-cat-sub">
+                  <el-tag v-if="scope.row.visitType" size="small" :type="visitTypeTag(scope.row.visitType)"
+                     :effect="scope.row.visitType === '1' ? 'dark' : 'plain'">
+                     {{ visitTypeLabel(scope.row.visitType) }}
+                  </el-tag>
+                  <span class="m-cat-diag">{{ scope.row.diagnosisResult || '未填诊断结果' }}</span>
+               </div>
             </template>
          </el-table-column>
-         <el-table-column label="就诊日期" align="center" prop="visitDate" width="166" :show-overflow-tooltip="true" />
-         <el-table-column label="类型" align="center" prop="visitType" width="86">
+         <el-table-column label="就诊日期" align="center" prop="visitDate" :width="isNarrow ? 100 : 166" :show-overflow-tooltip="true" />
+         <el-table-column v-if="!isNarrow" label="类型" align="center" prop="visitType" width="86">
             <template #default="scope">
                <el-tag v-if="scope.row.visitType" size="small" :type="visitTypeTag(scope.row.visitType)"
                   :effect="scope.row.visitType === '1' ? 'dark' : 'plain'">
@@ -86,34 +109,34 @@
                </el-tooltip>
             </template>
          </el-table-column>
-         <el-table-column label="医生" align="center" prop="doctor" width="96" :show-overflow-tooltip="true" />
-         <el-table-column label="体重" align="center" prop="weight" width="96" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="医生" align="center" prop="doctor" width="96" :show-overflow-tooltip="true" />
+         <el-table-column v-if="!isNarrow" label="体重" align="center" prop="weight" width="96" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.weight">{{ weightText(scope.row.weight) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="来源基地" align="center" prop="sourceBaseId" min-width="140" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="来源基地" align="center" prop="sourceBaseId" min-width="140" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.sourceBaseId">{{ baseLabel(scope.row.sourceBaseId) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="治疗基地" align="center" prop="baseId" min-width="140" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="治疗基地" align="center" prop="baseId" min-width="140" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.baseId">{{ baseLabel(scope.row.baseId) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="所在病房" align="center" prop="wardId" min-width="110" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="所在病房" align="center" prop="wardId" min-width="110" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.wardId">{{ wardLabel(scope.row.wardId) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="症状" align="center" prop="symptoms" min-width="130" :show-overflow-tooltip="true" />
-         <el-table-column label="诊断结果" align="center" prop="diagnosisResult" min-width="130" :show-overflow-tooltip="true" />
-         <el-table-column label="更正" align="center" width="76">
+         <el-table-column v-if="!isNarrow" label="症状" align="center" prop="symptoms" min-width="130" :show-overflow-tooltip="true" />
+         <el-table-column v-if="!isNarrow" label="诊断结果" align="center" prop="diagnosisResult" min-width="130" :show-overflow-tooltip="true" />
+         <el-table-column label="更正" align="center" width="76" v-if="!isNarrow">
             <template #default="scope">
                <el-tooltip v-if="scope.row.correctionNote" :content="scope.row.correctionNote" placement="top">
                   <el-tag size="small" type="warning" effect="plain">已更正</el-tag>
@@ -121,12 +144,27 @@
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="操作" align="center" width="308" fixed="right" class-name="small-padding fixed-width" v-if="checkPermi(['cat:diagnosis:edit', 'cat:diagnosis:remove'])">
+         <el-table-column label="操作" align="center" :width="isNarrow ? 84 : 308" :fixed="isNarrow ? false : 'right'"
+            class-name="small-padding fixed-width" v-if="checkPermi(['cat:diagnosis:edit', 'cat:diagnosis:remove'])">
             <template #default="scope">
-               <el-button link type="info" icon="Printer" @click="printCard(scope.row.catId)">信息卡</el-button>
-               <el-button link type="warning" icon="EditPen" @click="handleCorrect(scope.row)" v-hasPermi="['cat:diagnosis:edit']">更正备注</el-button>
-               <el-button v-if="isAdmin" link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['cat:diagnosis:edit']">修改</el-button>
-               <el-button v-if="isAdmin" link type="danger" icon="Delete" @click="handleDelete(scope.row)" v-hasPermi="['cat:diagnosis:remove']">删除</el-button>
+               <!-- 桌面四个按钮平铺；手机收进「更多」，宽度从 308 降到 84，不再把前面的数据顶出屏幕 -->
+               <template v-if="!isNarrow">
+                  <el-button link type="info" icon="Printer" @click="printCard(scope.row.catId)">信息卡</el-button>
+                  <el-button link type="warning" icon="EditPen" @click="handleCorrect(scope.row)" v-hasPermi="['cat:diagnosis:edit']">更正备注</el-button>
+                  <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['cat:diagnosis:edit']">修改</el-button>
+                  <el-button v-if="isAdmin" link type="danger" icon="Delete" @click="handleDelete(scope.row)" v-hasPermi="['cat:diagnosis:remove']">删除</el-button>
+               </template>
+               <el-dropdown v-else trigger="click" @command="cmd => onRowCommand(cmd, scope.row)">
+                  <el-button link type="primary" icon="MoreFilled" title="更多操作" />
+                  <template #dropdown>
+                     <el-dropdown-menu>
+                        <el-dropdown-item command="card" icon="Printer">信息卡</el-dropdown-item>
+                        <el-dropdown-item v-if="checkPermi(['cat:diagnosis:edit'])" command="correct" icon="EditPen">更正备注</el-dropdown-item>
+                        <el-dropdown-item v-if="checkPermi(['cat:diagnosis:edit'])" command="edit" icon="Edit">修改</el-dropdown-item>
+                        <el-dropdown-item v-if="isAdmin && checkPermi(['cat:diagnosis:remove'])" command="remove" icon="Delete" divided>删除</el-dropdown-item>
+                     </el-dropdown-menu>
+                  </template>
+               </el-dropdown>
             </template>
          </el-table-column>
          <template #empty>
@@ -185,23 +223,29 @@
                </div>
             </template>
          </el-table-column>
-         <el-table-column label="序号" type="index" :index="i => $seqIndex(i, queryParams)" width="56" align="center" />
-         <el-table-column label="猫咪" align="left" prop="catId" min-width="180" :show-overflow-tooltip="true">
-            <template #default="scope">{{ formatCatLabel(scope.row.catName, scope.row.archiveNo) }}</template>
+         <el-table-column label="序号" type="index" :index="i => $seqIndex(i, queryParams)" width="56" align="center" v-if="!isNarrow" />
+         <el-table-column label="猫咪" align="left" prop="catId" :min-width="isNarrow ? 176 : 180" :show-overflow-tooltip="!isNarrow">
+            <template #default="scope">
+               <div>{{ formatCatLabel(scope.row.catName, scope.row.archiveNo) }}</div>
+               <!-- 窄屏把病房/次数/最近就诊并进这一列，省掉三列宽度，一屏就能看全 -->
+               <div v-if="isNarrow" class="m-cat-sub">
+                  <span class="m-cat-diag">{{ scope.row.wardId ? wardLabel(scope.row.wardId) : '不在病房' }} · {{ scope.row.visitCount }} 次 · {{ (scope.row.lastVisitTime || '').slice(0, 10) }}</span>
+               </div>
+            </template>
          </el-table-column>
-         <el-table-column label="来源基地" align="center" prop="sourceBaseId" min-width="140" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="来源基地" align="center" prop="sourceBaseId" min-width="140" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.sourceBaseId">{{ baseLabel(scope.row.sourceBaseId) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="当前病房" align="center" prop="wardId" min-width="120" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="当前病房" align="center" prop="wardId" min-width="120" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.wardId">{{ wardLabel(scope.row.wardId) }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="就诊次数" align="center" prop="visitCount" width="130">
+         <el-table-column v-if="!isNarrow" label="就诊次数" align="center" prop="visitCount" width="130">
             <template #default="scope">
                <el-tag size="small" type="primary" effect="plain">{{ scope.row.visitCount }} 次</el-tag>
                <el-tooltip v-if="scope.row.initialCount > 1" :content="`有 ${scope.row.initialCount} 条记录标成了「初诊」，可能填错，点开可核对`" placement="top">
@@ -209,15 +253,15 @@
                </el-tooltip>
             </template>
          </el-table-column>
-         <el-table-column label="首次就诊" align="center" prop="firstVisitDate" width="166" :show-overflow-tooltip="true" />
-         <el-table-column label="最近就诊" align="center" prop="lastVisitTime" width="166" :show-overflow-tooltip="true" />
-         <el-table-column label="最近诊断结果" align="left" prop="lastDiagnosisResult" min-width="180" :show-overflow-tooltip="true">
+         <el-table-column v-if="!isNarrow" label="首次就诊" align="center" prop="firstVisitDate" width="166" :show-overflow-tooltip="true" />
+         <el-table-column v-if="!isNarrow" label="最近就诊" align="center" prop="lastVisitTime" width="166" :show-overflow-tooltip="true" />
+         <el-table-column v-if="!isNarrow" label="最近诊断结果" align="left" prop="lastDiagnosisResult" min-width="180" :show-overflow-tooltip="true">
             <template #default="scope">
                <span v-if="scope.row.lastDiagnosisResult">{{ scope.row.lastDiagnosisResult }}</span>
                <span v-else class="muted">—</span>
             </template>
          </el-table-column>
-         <el-table-column label="操作" align="center" width="110" fixed="right">
+         <el-table-column label="操作" align="center" :width="isNarrow ? 84 : 110" :fixed="isNarrow ? false : 'right'">
             <template #default="scope">
                <el-button link type="primary" @click="toggleHistory(scope.row)">全部病史</el-button>
             </template>
@@ -1334,6 +1378,18 @@ function printCard(catId) {
   router.push({ path: '/profile/qrcard', query: { catIds: catId } })
 }
 
+/**
+ * 窄屏「更多」菜单的命令分发：手机上四个按钮平铺会把数据顶出屏幕，
+ * 收进下拉框；桌面端仍走原来的平铺按钮，两边复用同一批函数，避免行为分叉。
+ */
+function onRowCommand(command, row) {
+  if (!row) return
+  if (command === 'card') printCard(row.catId)
+  else if (command === 'correct') handleCorrect(row)
+  else if (command === 'edit') handleUpdate(row)
+  else if (command === 'remove') handleDelete(row)
+}
+
 /** 诊断保存成功后问一句：要不要现在打开信息卡页面 */
 function askPrintCard(catId) {
   if (!catId) return
@@ -1946,5 +2002,28 @@ getWardStats()
     flex-wrap: wrap;
     row-gap: 6px;
   }
+}
+/* 窄屏猫名后的「已更正」标记，替代被隐藏的「更正」列 */
+.mobile-correct-tag {
+  margin-left: 4px;
+}
+/* 窄屏把类型/诊断结果并进猫咪列：两行显示，省掉两列宽度 */
+.m-cat-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.m-cat-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+.m-cat-diag {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

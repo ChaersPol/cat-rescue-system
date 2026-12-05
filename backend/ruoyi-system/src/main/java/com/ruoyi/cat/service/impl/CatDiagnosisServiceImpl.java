@@ -377,7 +377,7 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
     @Transactional
     public int updateCatDiagnosis(CatDiagnosis diagnosisId)
     {
-        // 修改正文只有超管能做：医生名允许同步成所选账号，但不做「医生本人强制覆盖」
+        // 谁能改由 controller 的 cat:diagnosis:edit 权限控制；医生名允许同步成所选账号，但不做「医生本人强制覆盖」
         applyDoctorOnUpdate(diagnosisId);
         // 修改时不再从档案补病房：医生把病房清空就是清空，不能又自动填回去
         fillSnapshot(diagnosisId, false);

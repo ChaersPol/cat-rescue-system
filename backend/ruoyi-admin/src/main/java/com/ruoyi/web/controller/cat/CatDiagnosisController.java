@@ -138,18 +138,15 @@ public class CatDiagnosisController extends BaseController
     /**
      * 修改诊断
      * <p>
-     * 需求文档 15：历史病历只允许新增补充，禁止直接修改旧诊断，避免病历被篡改。
-     * 因此只有内置超级管理员才能修改正文，其他角色只能通过「更正备注」补充说明。
+     * 2026-12-05 业务口径调整：历史诊断允许直接修改，不再限死内置超管。
+     * 谁能改由角色上的「cat:diagnosis:edit」权限决定；不想让某类人改，在角色里去掉该权限即可。
+     * 删除病历仍然只保留给内置超管（见 remove），「更正备注」作为轻量补充通道继续可用。
      */
     @PreAuthorize("@ss.hasPermi('cat:diagnosis:edit')")
     @Log(title = "站内诊断记录", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody CatDiagnosis diagnosisId)
     {
-        if (!SecurityUtils.isAdmin())
-        {
-            return AjaxResult.error("历史诊断不允许直接修改，请使用「更正备注」补充说明");
-        }
         return toAjax(diagnosisIdService.updateCatDiagnosis(diagnosisId));
     }
 
