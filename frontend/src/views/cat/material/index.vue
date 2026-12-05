@@ -68,7 +68,7 @@
          </el-table-column>
       </el-table>
 
-      <pagination v-show="total > 0" :total="total" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" />
+      <pagination v-show="total > 0" :total="total" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
 
       <el-dialog :title="title" v-model="open" width="600px" append-to-body>
          <el-form :model="form" ref="formRef" :rules="rules" label-width="90px">
