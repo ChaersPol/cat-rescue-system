@@ -38,7 +38,7 @@ public class AsyncFactory
             final Object... args)
     {
         // 超级管理员(admin, userId=1)不记录登录日志，也不打印 sys-user 日志
-        if ("admin".equals(username))
+        if (Constants.SUPER_ADMIN.equals(username))
         {
             return new TimerTask()
             {
@@ -100,6 +100,18 @@ public class AsyncFactory
      */
     public static TimerTask recordOper(final SysOperLog operLog)
     {
+        // 与登录日志同一口径：内置超管(admin)的运维操作不入库，否则清空/登录这类操作会把日志刷满
+        if (operLog == null || Constants.SUPER_ADMIN.equals(operLog.getOperName()))
+        {
+            return new TimerTask()
+            {
+                @Override
+                public void run()
+                {
+                    // 跳过
+                }
+            };
+        }
         return new TimerTask()
         {
             @Override
