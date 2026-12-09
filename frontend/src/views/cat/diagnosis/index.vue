@@ -378,10 +378,10 @@
                   <span class="rx-plan-title">给药计划</span>
                   <el-date-picker v-model="rxPlan.startDate" type="date" value-format="YYYY-MM-DD" size="small"
                      placeholder="开始日期" style="width: 138px" />
-                  <span class="rx-plan-sep">起，连续</span>
+                  <span class="rx-plan-sep">起，默认连续</span>
                   <el-input-number v-model="rxPlan.days" :min="1" :max="60" size="small" controls-position="right"
                      style="width: 92px" />
-                  <span class="rx-plan-sep">天，助理在「用药记录」按「天 × 时段」打卡</span>
+                  <span class="rx-plan-sep">天（个别药疗程不同，在「给药方案」里单独设），助理按「天 × 时段」打卡</span>
                </div>
                <!-- 已选明细（只读汇总）：要改数量/给药方案/用法，点上面那栏的「重新选择」进弹窗改 -->
                <ul class="item-summary" v-if="form.items && form.items.length">
@@ -439,8 +439,16 @@
                   <el-option v-for="d in cat_time_period" :key="d.value" :label="d.label" :value="d.value" />
                </el-select>
             </el-form-item>
+            <!-- 一次就诊几种药疗程常不一样：留空就跟上面给药计划走，填了就按这味药自己的天数排 -->
+            <el-form-item label="连用天数">
+               <div class="plan-days">
+                  <el-input-number v-model="drugPlanRow.days" :min="1" :max="60" :value-on-clear="null"
+                     size="small" controls-position="right" style="width: 128px" placeholder="默认" />
+                  <span class="plan-days-hint">留空 = 跟随给药计划的 {{ rxPlan.days }} 天</span>
+               </div>
+            </el-form-item>
          </el-form>
-         <div class="form-tip">时段 × 上面的连续天数 = 要打卡的次数，例如「早,晚」× 5 天 = 10 次。</div>
+         <div class="form-tip">时段 × 连用天数 = 要打卡的次数，例如「早,晚」× 5 天 = 10 次。</div>
          <template #footer>
             <div class="dialog-footer">
                <el-button type="primary" @click="saveDrugPlan">确 定</el-button>
@@ -814,7 +822,9 @@ function pickItem(row) {
     // 用药直接带默认给药方案，弹窗里就能看到「口服 · 早」，要改再点它
     dosage: undefined,
     administration: isDrug ? DRUG_DEFAULT.administration : undefined,
-    periods: isDrug ? DRUG_DEFAULT.periods() : undefined
+    periods: isDrug ? DRUG_DEFAULT.periods() : undefined,
+    // 新选的药先跟随处方默认天数，需要单独设再去「给药方案」里填
+    days: isDrug ? null : undefined
   })
 }
 
@@ -895,7 +905,9 @@ function confirmPick() {
       // 给药方案只对「用药」有意义，值就存在明细行上，保存诊断时组装成处方
       dosage: isDrug ? item.dosage : undefined,
       administration: isDrug ? (item.administration || DRUG_DEFAULT.administration) : undefined,
-      periods: isDrug ? [...(item.periods || [])] : undefined
+      periods: isDrug ? [...(item.periods || [])] : undefined,
+      // 别漏：选药弹窗确认后如果不带 days，单独设过的天数会被清成默认
+      days: isDrug ? (item.days || null) : undefined
     }
   })
   syncCheckItemsText()
@@ -1446,7 +1458,7 @@ function todayStr() {
 const rxPlan = reactive({ startDate: todayStr(), days: 1 })
 const drugRows = computed(() => (form.value.items || []).filter(i => String(i.itemType) === '2'))
 const drugPlanOpen = ref(false)
-const drugPlanRow = reactive({ itemName: '', dosage: undefined, administration: '口服', periods: [] })
+const drugPlanRow = reactive({ itemName: '', dosage: undefined, administration: '口服', periods: [], days: null })
 let drugPlanTarget = null
 
 // 「检查项目及用药」那一栏：有明细就列出药名，只有历史手写内容时原样显示那段文字
@@ -1461,7 +1473,7 @@ const isLegacyItems = computed(() => !(form.value.items || []).length && !!(form
 const DRUG_DEFAULT = { administration: '口服', periods: () => ['早'] }
 
 function defaultDrugPlan() {
-  return { dosage: undefined, administration: DRUG_DEFAULT.administration, periods: DRUG_DEFAULT.periods() }
+  return { dosage: undefined, administration: DRUG_DEFAULT.administration, periods: DRUG_DEFAULT.periods(), days: null }
 }
 
 function openDrugPlan(row) {
@@ -1470,6 +1482,7 @@ function openDrugPlan(row) {
   drugPlanRow.dosage = row.dosage
   drugPlanRow.administration = row.administration || DRUG_DEFAULT.administration
   drugPlanRow.periods = [...(row.periods || [])]
+  drugPlanRow.days = row.days || null
   drugPlanOpen.value = true
 }
 
@@ -1485,7 +1498,9 @@ function saveDrugPlan() {
   Object.assign(drugPlanTarget, {
     dosage: drugPlanRow.dosage,
     administration: drugPlanRow.administration,
-    periods: [...drugPlanRow.periods]
+    periods: [...drugPlanRow.periods],
+    // 空了就存 null，后端按处方默认天数展开
+    days: drugPlanRow.days || null
   })
   drugPlanOpen.value = false
 }
@@ -1500,6 +1515,8 @@ function drugPlanText(row) {
   if (row.dosage) parts.push(row.dosage)
   if (row.administration) parts.push(row.administration)
   parts.push(periods)
+  // 只有跟默认不一样才标出来，避免每条都挂一串「15天」把列撑爆
+  if (row.days && Number(row.days) !== Number(rxPlan.days)) parts.push(`${row.days}天`)
   return parts.join(' · ')
 }
 
@@ -1525,7 +1542,8 @@ function applyPrescriptionToItems(p) {
     Object.assign(row, {
       dosage: pi.dosage,
       administration: pi.administration || DRUG_DEFAULT.administration,
-      periods
+      periods,
+      days: pi.days || null
     })
   })
 }
@@ -1557,6 +1575,7 @@ function syncPrescription() {
       dosage: d.dosage,
       administration: d.administration || DRUG_DEFAULT.administration,
       timePeriods: (d.periods || []).join(','),
+      days: d.days || null,
       usageNote: d.usageNote
     }))
   }
@@ -1810,6 +1829,17 @@ getWardStats()
   font-weight: 600;
   color: var(--el-text-color-regular);
   margin-right: 4px;
+}
+/* 给药方案弹窗里的「连用天数」：数字框 + 一行灰字说明留空的含义 */
+.plan-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plan-days-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 .rx-plan-sep {
   font-size: 12px;
