@@ -211,6 +211,10 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             {
                 throw new ServiceException("药品「" + item.getDrugName() + "」请选择用药时间段（早/中/晚）");
             }
+            if (item.getDays() != null && (item.getDays() < 1 || item.getDays() > MAX_DAYS))
+            {
+                throw new ServiceException("药品「" + item.getDrugName() + "」的连用天数需在 1~" + MAX_DAYS + " 天之间");
+            }
             if (StringUtils.isEmpty(item.getAdministration()))
             {
                 item.setAdministration("口服");
@@ -248,7 +252,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             return;
         }
         LocalDate start = toLocalDate(prescription.getStartDate());
-        int days = prescription.getDays() == null ? 1 : prescription.getDays();
+        int rxDays = prescription.getDays() == null ? 1 : prescription.getDays();
         String operator = SecurityUtils.getUsername();
         for (CatPrescriptionItem item : items)
         {
@@ -257,6 +261,9 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             {
                 periods = Collections.singletonList("");
             }
+            // 行上单独设了天数就按行的来（抗生素 5 天、营养支持 15 天，各排各的）；
+            // 没设才沿用处方天数，保证老数据行为不变
+            int days = item.getDays() != null && item.getDays() > 0 ? item.getDays() : rxDays;
             for (int i = 0; i < days; i++)
             {
                 LocalDate day = start.plusDays(i);
@@ -306,7 +313,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
     {
         StringBuilder sb = new StringBuilder();
         sb.append("开始 ").append(fmt(prescription.getStartDate()))
-          .append("，连续 ").append(prescription.getDays()).append(" 天；");
+          .append("，默认连续 ").append(prescription.getDays()).append(" 天；");
         sb.append(itemsText(prescription.getItems()));
         return sb.toString();
     }
@@ -321,7 +328,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         }
         if (!Objects.equals(old.getDays(), now.getDays()))
         {
-            parts.add("连续天数 " + old.getDays() + " → " + now.getDays());
+            parts.add("默认连续天数 " + old.getDays() + " → " + now.getDays());
         }
         String oldRemark = old.getRemark() == null ? "" : old.getRemark();
         String newRemark = now.getRemark() == null ? "" : now.getRemark();
@@ -364,6 +371,11 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             if (StringUtils.isNotEmpty(item.getTimePeriods()))
             {
                 line.append(" [").append(item.getTimePeriods()).append("]");
+            }
+            // 单独设过天数的药写出来，日志里才看得出「头孢 15 天改成 5 天」
+            if (item.getDays() != null)
+            {
+                line.append(" 连用").append(item.getDays()).append("天");
             }
             lines.add(line.toString());
         }

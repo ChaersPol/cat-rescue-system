@@ -27,6 +27,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="dosage" column="dosage" />
         <result property="administration" column="administration" />
         <result property="timePeriods" column="time_periods" />
+        <result property="days" column="days" />
         <result property="usageNote" column="usage_note" />
         <result property="sort" column="sort" />
     </resultMap>
@@ -100,7 +101,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <select id="selectItemsByPrescriptionId" parameterType="Long" resultMap="CatPrescriptionItemResult">
-        select item_id, prescription_id, drug_name, dosage, administration, time_periods, usage_note, sort
+        select item_id, prescription_id, drug_name, dosage, administration, time_periods, days, usage_note, sort
           from cat_prescription_item
          where prescription_id = #{prescriptionId}
          order by sort, item_id
@@ -108,11 +109,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <insert id="batchInsertItems">
         insert into cat_prescription_item
-            (prescription_id, drug_name, dosage, administration, time_periods, usage_note, sort)
+            (prescription_id, drug_name, dosage, administration, time_periods, days, usage_note, sort)
         values
         <foreach item="item" collection="list" separator=",">
             (#{item.prescriptionId}, #{item.drugName}, #{item.dosage}, #{item.administration},
-             #{item.timePeriods}, #{item.usageNote}, #{item.sort})
+             #{item.timePeriods}, #{item.days}, #{item.usageNote}, #{item.sort})
         </foreach>
     </insert>
 

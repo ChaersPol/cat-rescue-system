@@ -26,6 +26,13 @@ public class CatPrescriptionItem
     private String administration;
     /** 时间段（逗号分隔：早,中,晚） */
     private String timePeriods;
+    /**
+     * 本药连用天数，null 表示沿用处方天数。
+     * <p>
+     * 一次就诊常同时开几种药，疗程并不相同（抗生素 5 天、营养支持 15 天），
+     * 而处方上的 days 只有一个值，所以天数需要能按行覆盖。
+     */
+    private Integer days;
     /** 用法说明 */
     private String usageNote;
     /** 排序 */
@@ -108,6 +115,16 @@ public class CatPrescriptionItem
     public void setTimePeriods(String timePeriods)
     {
         this.timePeriods = timePeriods;
+    }
+
+    public Integer getDays()
+    {
+        return days;
+    }
+
+    public void setDays(Integer days)
+    {
+        this.days = days;
     }
 
     public String getUsageNote()
