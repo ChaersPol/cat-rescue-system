@@ -120,6 +120,11 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         old.setItems(prescriptionMapper.selectItemsByPrescriptionId(old.getPrescriptionId()));
         // 先算差异：改完就比不出来了
         String diff = diffText(old, prescription, from);
+        // 药曾经被删光（处方已停用）后又重新加回来：跟着重新启用，否则列表里还挂着「已停用」
+        if (STATUS_STOPPED.equals(old.getStatus()))
+        {
+            prescription.setStatus(STATUS_ACTIVE);
+        }
         prescription.setUpdateBy(SecurityUtils.getUsername());
         prescriptionMapper.updateCatPrescription(prescription);
         replaceItems(prescription);
@@ -150,6 +155,37 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         logTarget.setPrescriptionId(prescriptionId);
         logTarget.setCatId(old.getCatId());
         writeLog(logTarget, "停用", "处方已停用，未执行的用药明细已清除（已完成的打卡记录保留）");
+    }
+
+    @Override
+    @Transactional
+    public void stopPrescriptionByDiagnosisClear(Long prescriptionId)
+    {
+        if (prescriptionId == null)
+        {
+            return;
+        }
+        CatPrescription old = prescriptionMapper.selectCatPrescriptionById(prescriptionId);
+        if (old == null)
+        {
+            return;
+        }
+        // 未打卡的明细先撤掉：已完成的打卡记录是历史，一律不动
+        medicationMapper.deleteUnfinishedByPrescriptionAll(prescriptionId);
+        if (STATUS_STOPPED.equals(old.getStatus()))
+        {
+            // 已经停过的处方不再重复写一条「清空」留痕
+            return;
+        }
+        CatPrescription update = new CatPrescription();
+        update.setPrescriptionId(prescriptionId);
+        update.setStatus(STATUS_STOPPED);
+        update.setUpdateBy(SecurityUtils.getUsername());
+        prescriptionMapper.updateCatPrescription(update);
+        CatPrescription logTarget = new CatPrescription();
+        logTarget.setPrescriptionId(prescriptionId);
+        logTarget.setCatId(old.getCatId());
+        writeLog(logTarget, "清空", "改诊断时把用药全部删掉：原处方已停用，未打卡的用药记录已撤掉（已完成的打卡记录保留）");
     }
 
     @Override

@@ -33,6 +33,15 @@ public interface ICatPrescriptionService
     /** 停用处方：不再出现在待打卡里，未执行的明细清掉 */
     void stopCatPrescription(Long prescriptionId);
 
+    /**
+     * 改诊断时把用药全部删光：停掉原处方，未打卡的用药明细一并撤掉
+     * <p>
+     * 和 {@link #stopCatPrescription} 的区别：这里已经不重复校验医生身份
+     * （调用方是「修改诊断」，权限由 cat:diagnosis:edit 控制），
+     * 留痕写「清空」而不是「停用」，方便医生回头看出这单是把药删了、不是主动停药。
+     */
+    void stopPrescriptionByDiagnosisClear(Long prescriptionId);
+
     /** 删除处方（软删），未执行的明细一起清掉 */
     void deleteCatPrescription(Long prescriptionId);
 }

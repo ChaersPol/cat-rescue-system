@@ -413,12 +413,22 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
             }
             else if (itemsTouched)
             {
-                // 前端没带处方但动了开单明细：原来的处方明细刚被回滚清掉，得重新展开，
-                // 否则助理那边待打卡的用药会凭空消失
+                // 前端没带处方（或带了个空处方）但动了开单明细，分两种情况：
                 CatPrescription existing = prescriptionService.selectByDiagnosisId(diagnosisId.getDiagnosisId());
                 if (existing != null && !STOPPED.equals(existing.getStatus()))
                 {
-                    prescriptionService.saveCatPrescription(existing);
+                    if (hasDrugItem(diagnosisId))
+                    {
+                        // 明细里还有药、只是没带处方：按库里原处方重新展开，
+                        // 否则助理那边待打卡的用药会凭空消失（老版本前端走这条）
+                        prescriptionService.saveCatPrescription(existing);
+                    }
+                    else
+                    {
+                        // 明细里一味药都不剩：这次是把药全删了，停掉原处方并撤掉未打卡的记录。
+                        // 以前这里一律按原处方重展开，等于把刚删掉的药又补了回来
+                        prescriptionService.stopPrescriptionByDiagnosisClear(existing.getPrescriptionId());
+                    }
                 }
             }
         }
@@ -481,6 +491,24 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
     {
         CatPrescription prescription = diagnosis.getPrescription();
         return prescription != null && prescription.getItems() != null && !prescription.getItems().isEmpty();
+    }
+
+    /** 本次提交的开单明细里还有没有药品行（用来判断「药是不是被全删了」） */
+    private boolean hasDrugItem(CatDiagnosis diagnosis)
+    {
+        List<CatDiagnosisItem> items = diagnosis.getItems();
+        if (items == null)
+        {
+            return false;
+        }
+        for (CatDiagnosisItem item : items)
+        {
+            if (ITEM_TYPE_DRUG.equals(item.getItemType()))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
