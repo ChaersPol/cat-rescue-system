@@ -288,12 +288,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="visitType != null and visitType != ''">visit_type = #{visitType},</if>
             <if test="doctor != null and doctor != ''">doctor = #{doctor},</if>
             <if test="doctorUserId != null">doctor_user_id = #{doctorUserId},</if>
-            <if test="symptoms != null and symptoms != ''">symptoms = #{symptoms},</if>
-            <if test="diagnosisResult != null and diagnosisResult != ''">diagnosis_result = #{diagnosisResult},</if>
+            <!-- 症状/诊断结果/医嘱都允许清空（医生删完文字保存要真删掉），所以不加 != '' 判断 -->
+            <if test="symptoms != null">symptoms = #{symptoms},</if>
+            <if test="diagnosisResult != null">diagnosis_result = #{diagnosisResult},</if>
             <!-- 体重允许清空（误填后要能删掉），所以不加 != '' 判断 -->
             <if test="weight != null">weight = #{weight},</if>
             <if test="checkItems != null and checkItems != ''">check_items = #{checkItems},</if>
-            <if test="medicalAdvice != null and medicalAdvice != ''">medical_advice = #{medicalAdvice},</if>
+            <if test="medicalAdvice != null">medical_advice = #{medicalAdvice},</if>
             <!-- 允许写入空串，删掉检查照片后能把 check_photos 清空 -->
             <if test="checkPhotos != null">check_photos = #{checkPhotos},</if>
             <if test="correctionNote != null and correctionNote != ''">correction_note = #{correctionNote},</if>
