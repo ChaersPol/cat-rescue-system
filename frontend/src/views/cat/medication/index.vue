@@ -236,7 +236,8 @@
          <el-table-column label="不良反应" align="center" prop="adverseReaction" :show-overflow-tooltip="true" min-width="140" />
       </el-table>
 
-      <pagination v-if="!isNarrow" v-show="total > 0" :total="total"
+      <!-- 药品明细视图在窄屏也用表格展示，分页不能跟着「电脑端」一起藏掉，否则只能看到第一页 10 条 -->
+      <pagination v-if="!isNarrow || viewMode === 'detail'" v-show="total > 0" :total="total"
          v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
 
       <!-- 执行打卡：助理「完成 / 补照片」 -->
