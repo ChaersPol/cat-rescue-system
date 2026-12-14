@@ -50,6 +50,8 @@ public class CatReminderGenerateService
     private CatReferralMapper catReferralMapper;
     @Autowired
     private CatConfigMapper catConfigMapper;
+    @Autowired
+    private CatMedicationCourseService medicationCourseService;
 
     /** 疫苗/驱虫到期提醒：默认提前 7 天开始提醒 */
     private static final String KEY_ADVANCE = "reminder.advance.days";
@@ -156,6 +158,8 @@ public class CatReminderGenerateService
         count += generateStockReminders();
         count += generateReferralReminders();
         count += generateSeniorReminders();
+        // 用药疗程兜底：昨天到期但没打卡的，也要生成「疗程结束待复诊」
+        count += medicationCourseService.generateEndedCourses();
         return count;
     }
 

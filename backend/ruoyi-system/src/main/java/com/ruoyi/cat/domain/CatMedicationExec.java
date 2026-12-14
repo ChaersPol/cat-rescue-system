@@ -46,6 +46,18 @@ public class CatMedicationExec
     /** 更新时间（撤回、补照片都会刷新，用来显示「什么时间改过」） */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date updateTime;
+    /** 本次打卡后已到疗程最后一天的药（非表字段，给前端弹窗提示用） */
+    private java.util.List<String> courseEndTips;
+
+    public java.util.List<String> getCourseEndTips()
+    {
+        return courseEndTips;
+    }
+
+    public void setCourseEndTips(java.util.List<String> courseEndTips)
+    {
+        this.courseEndTips = courseEndTips;
+    }
 
     public Date getCreateTime()
     {

@@ -1,0 +1,346 @@
+package com.ruoyi.cat.service.impl;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import com.ruoyi.cat.domain.CatConfig;
+import com.ruoyi.cat.domain.CatMedication;
+import com.ruoyi.cat.domain.CatPrescription;
+import com.ruoyi.cat.domain.CatPrescriptionItem;
+import com.ruoyi.cat.domain.CatProfile;
+import com.ruoyi.cat.domain.CatReminder;
+import com.ruoyi.cat.mapper.CatConfigMapper;
+import com.ruoyi.cat.mapper.CatMedicationMapper;
+import com.ruoyi.cat.mapper.CatPrescriptionMapper;
+import com.ruoyi.cat.mapper.CatProfileMapper;
+import com.ruoyi.cat.mapper.CatReminderMapper;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
+
+/**
+ * 用药疗程提醒
+ * <p>
+ * 医生按疗程开药，最后一天吃完后用药记录就结束了，助理和医生都不会自动知道
+ * 「该看效果、决定停药还是续药」。这里统一处理三类提醒：
+ * <ul>
+ *   <li>疗程结束待复诊：最后一天打卡时生成，另有每日定时任务兜底（没打卡也会提醒）</li>
+ *   <li>新增用药：医生新开处方时推给该猫所在病房的授权助理 + 医生</li>
+ *   <li>用药调整：改方后关闭旧的结疗待办，并重新通知助理按新方案执行</li>
+ * </ul>
+ * 粒度按「药品」：一张处方里各药疗程/间隔可能不同，不能等整张处方结束才提醒。
+ *
+ * @author ruoyi
+ */
+@Service
+public class CatMedicationCourseService
+{
+    public static final String TYPE_MEDICATION = "用药";
+    public static final String TITLE_COURSE_END = "疗程结束待复诊";
+    public static final String TITLE_NEW = "新增用药提醒";
+    public static final String TITLE_ADJUST = "用药处方调整";
+    public static final String SOURCE_TYPE = "medication";
+
+    /** 用药类提醒的收件岗位（医生），配置为空则只发病房助理 */
+    private static final String KEY_POST_MEDICATION = "reminder.post.medication";
+    private static final String DEFAULT_POST_MEDICATION = "主治医生,住院医师";
+
+    @Autowired
+    private CatMedicationMapper medicationMapper;
+    @Autowired
+    private CatPrescriptionMapper prescriptionMapper;
+    @Autowired
+    private CatProfileMapper catProfileMapper;
+    @Autowired
+    private CatReminderMapper reminderMapper;
+    @Autowired
+    private CatConfigMapper catConfigMapper;
+
+    /**
+     * 打卡完成时调用：找出本组里今天已是最后一剂的药，生成待复诊提醒。
+     *
+     * @return 给前端弹窗用的文案（为空表示今天没有结束的疗程）
+     */
+    public List<String> onGroupCompleted(Long catId, Date useDate, String timePeriod)
+    {
+        List<String> tips = new ArrayList<>();
+        List<CatMedication> details = medicationMapper.selectGroupDetails(catId, useDate, timePeriod);
+        if (details == null || details.isEmpty())
+        {
+            return tips;
+        }
+        Set<String> handled = new LinkedHashSet<>();
+        for (CatMedication detail : details)
+        {
+            if (detail.getPrescriptionId() == null || StringUtils.isEmpty(detail.getDrugName()))
+            {
+                continue;
+            }
+            String key = detail.getPrescriptionId() + "|" + detail.getDrugName();
+            if (!handled.add(key))
+            {
+                continue;
+            }
+            // 还有后续用药记录说明疗程没结束
+            if (medicationMapper.countFutureByDrug(catId, detail.getPrescriptionId(), detail.getDrugName(), useDate) > 0)
+            {
+                continue;
+            }
+            CatPrescription prescription = prescriptionMapper.selectCatPrescriptionById(detail.getPrescriptionId());
+            if (prescription == null)
+            {
+                continue;
+            }
+            int days = effectiveDays(prescription, detail.getDrugName());
+            tips.add("《" + detail.getDrugName() + "》今天是疗程最后一天（共 " + days + " 天）");
+            createCourseEndReminder(catId, prescription, detail.getDrugName(), days, useDate);
+        }
+        return tips;
+    }
+
+    /**
+     * 处方保存后调用：新开方推「新增用药」；改方关闭旧的结疗待办并推「用药调整」。
+     * 只改医嘱/备注等不影响执行的内容时不重复打扰。
+     */
+    public void onPrescriptionSaved(CatPrescription prescription, boolean isNew, boolean planChanged)
+    {
+        if (prescription == null || prescription.getPrescriptionId() == null)
+        {
+            return;
+        }
+        if (!isNew)
+        {
+            // 方案变了，之前按旧疗程生成的结疗待办全部失效，先关掉避免误报
+            reminderMapper.closePendingCourseReminders(prescription.getPrescriptionId(),
+                    "处方已调整，自动关闭", currentOperator());
+            if (!planChanged)
+            {
+                return;
+            }
+        }
+        CatProfile cat = catProfileMapper.selectCatProfileById(prescription.getCatId());
+        String catName = cat == null ? "该猫" : cat.getCatName();
+        String drugs = drugNames(prescription);
+        String content = isNew
+                ? "猫咪「" + catName + "」新增用药：" + drugs + "；共 " + prescription.getDays()
+                    + " 天，请按用药记录按时打卡。"
+                : "猫咪「" + catName + "」的用药处方已调整：" + drugs + "，请按新的用药记录打卡。";
+        createIfAbsent(prescription.getCatId(), prescription, isNew ? TITLE_NEW : TITLE_ADJUST,
+                content, new Date(), cat);
+    }
+
+    /** 处方停用：把还没处理的结疗待办关掉 */
+    public void onPrescriptionStopped(Long prescriptionId)
+    {
+        if (prescriptionId != null)
+        {
+            reminderMapper.closePendingCourseReminders(prescriptionId, "处方已停用，自动关闭",
+                    currentOperator());
+        }
+    }
+
+    /**
+     * 每日兜底：昨天是疗程最后一天、但助理没打卡（或没触发）的，也生成待复诊提醒。
+     */
+    public int generateEndedCourses()
+    {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        List<CatPrescription> list = prescriptionMapper.selectActiveForCourseReminder(toDate(yesterday));
+        if (list == null || list.isEmpty())
+        {
+            return 0;
+        }
+        int count = 0;
+        for (CatPrescription prescription : list)
+        {
+            List<CatPrescriptionItem> items = prescriptionMapper.selectItemsByPrescriptionId(prescription.getPrescriptionId());
+            if (items == null || items.isEmpty())
+            {
+                continue;
+            }
+            LocalDate start = toLocalDate(prescription.getStartDate());
+            for (CatPrescriptionItem item : items)
+            {
+                int days = item.getDays() != null && item.getDays() > 0 ? item.getDays() : safeDays(prescription);
+                int interval = item.getIntervalDays() == null || item.getIntervalDays() < 1 ? 1 : item.getIntervalDays();
+                // 最后一个用药日：按间隔对齐（每 3 天一次就是第 1、4、7… 天）
+                int lastIndex = ((days - 1) / interval) * interval;
+                LocalDate lastDay = start.plusDays(lastIndex);
+                if (!lastDay.equals(yesterday))
+                {
+                    continue;
+                }
+                if (createCourseEndReminder(prescription.getCatId(), prescription, item.getDrugName(), days, toDate(yesterday)))
+                {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private boolean createCourseEndReminder(Long catId, CatPrescription prescription, String drugName,
+                                            int days, Date endDate)
+    {
+        CatProfile cat = catProfileMapper.selectCatProfileById(catId);
+        String catName = cat == null ? "该猫" : cat.getCatName();
+        String content = "猫咪「" + catName + "」的《" + drugName + "》今天是疗程最后一天（共 " + days
+                + " 天），请留意用药后的情况；是否需要继续用药或停药，请联系医生复查确认。";
+        return createIfAbsent(catId, prescription, TITLE_COURSE_END, content, endDate, cat);
+    }
+
+    /** 同一猫 + 类型 + 内容只生成一条，重复保存/重复扫描不会刷屏 */
+    private boolean createIfAbsent(Long catId, CatPrescription prescription, String title, String content,
+                                   Date remindDate, CatProfile cat)
+    {
+        CatReminder probe = new CatReminder();
+        probe.setReminderType(TYPE_MEDICATION);
+        probe.setCatId(catId);
+        probe.setContent(content);
+        if (reminderMapper.selectCountByBizKey(probe) > 0)
+        {
+            return false;
+        }
+        CatReminder reminder = new CatReminder();
+        reminder.setCatId(catId);
+        reminder.setSourceType(SOURCE_TYPE);
+        reminder.setSourceId(prescription.getPrescriptionId());
+        reminder.setReminderType(TYPE_MEDICATION);
+        reminder.setTitle(title);
+        reminder.setContent(content);
+        reminder.setRemindDate(remindDate);
+        reminder.setHandleStatus("0");
+        reminder.setTargetUser(resolveTargetUser(cat));
+        // 定时任务里没有登录上下文，取不到用户名时记为 system
+        reminder.setCreateBy(currentOperator());
+        reminderMapper.insertCatReminder(reminder);
+        return true;
+    }
+
+    /**
+     * 收件人：猫所在病房的授权助理 + 医生岗位。
+     * 两边都取不到时返回 null（全员可见），避免提醒直接丢掉。
+     */
+    private String resolveTargetUser(CatProfile cat)
+    {
+        Set<String> names = new LinkedHashSet<>();
+        if (cat != null && cat.getWardId() != null)
+        {
+            List<String> assistants = reminderMapper.selectWardAssistantNames(cat.getWardId());
+            if (assistants != null)
+            {
+                names.addAll(assistants);
+            }
+        }
+        String posts = cfgStr(KEY_POST_MEDICATION, DEFAULT_POST_MEDICATION);
+        if (StringUtils.isNotEmpty(posts))
+        {
+            List<String> postNames = new ArrayList<>();
+            for (String p : posts.split(","))
+            {
+                if (StringUtils.isNotEmpty(p.trim()))
+                {
+                    postNames.add(p.trim());
+                }
+            }
+            if (!postNames.isEmpty())
+            {
+                List<String> doctors = reminderMapper.selectUserNamesByPostNames(postNames);
+                if (doctors != null)
+                {
+                    names.addAll(doctors);
+                }
+            }
+        }
+        return names.isEmpty() ? null : String.join(",", names);
+    }
+
+    private int effectiveDays(CatPrescription prescription, String drugName)
+    {
+        List<CatPrescriptionItem> items = prescriptionMapper.selectItemsByPrescriptionId(prescription.getPrescriptionId());
+        if (items != null)
+        {
+            for (CatPrescriptionItem item : items)
+            {
+                if (item.getDrugName() != null && item.getDrugName().equals(drugName)
+                        && item.getDays() != null && item.getDays() > 0)
+                {
+                    return item.getDays();
+                }
+            }
+        }
+        return safeDays(prescription);
+    }
+
+    private int safeDays(CatPrescription prescription)
+    {
+        return prescription.getDays() == null || prescription.getDays() < 1 ? 1 : prescription.getDays();
+    }
+
+    private String drugNames(CatPrescription prescription)
+    {
+        List<CatPrescriptionItem> items = prescription.getItems();
+        if (items == null || items.isEmpty())
+        {
+            items = prescriptionMapper.selectItemsByPrescriptionId(prescription.getPrescriptionId());
+        }
+        List<String> names = new ArrayList<>();
+        if (items != null)
+        {
+            for (CatPrescriptionItem item : items)
+            {
+                if (StringUtils.isNotEmpty(item.getDrugName()))
+                {
+                    names.add(item.getDrugName());
+                }
+            }
+        }
+        return names.isEmpty() ? "（未填药品）" : String.join("、", names);
+    }
+
+    private String cfgStr(String key, String def)
+    {
+        try
+        {
+            CatConfig query = new CatConfig();
+            query.setConfigKey(key);
+            List<CatConfig> list = catConfigMapper.selectCatConfigList(query);
+            if (list != null && !list.isEmpty() && list.get(0).getConfigValue() != null)
+            {
+                return list.get(0).getConfigValue().trim();
+            }
+        }
+        catch (Exception ignored)
+        {
+        }
+        return def;
+    }
+
+    private LocalDate toLocalDate(Date date)
+    {
+        return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    /** 定时任务没有登录上下文，取不到用户名时兜底为 system */
+    private String currentOperator()
+    {
+        try
+        {
+            return SecurityUtils.getUsername();
+        }
+        catch (Exception e)
+        {
+            return "system";
+        }
+    }
+
+    private Date toDate(LocalDate localDate)
+    {
+        return Date.from(localDate.atStartOfDay(ZoneId.systemDefault()).toInstant());
+    }
+}

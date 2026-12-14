@@ -88,14 +88,30 @@
           <el-tag v-else type="success" size="small">已读</el-tag>
         </template>
       </el-table-column>
+      <el-table-column v-if="!isNarrow" label="处理" align="center" width="150">
+        <template #default="scope">
+          <template v-if="scope.row.reminderType === '用药'">
+            <el-tag v-if="scope.row.handleStatus === '1'" size="small" type="success">已联系医生</el-tag>
+            <el-tag v-else-if="scope.row.handleStatus === '2'" size="small" type="info">已忽略</el-tag>
+            <el-tag v-else size="small" type="warning" effect="plain">待处理</el-tag>
+            <el-tooltip v-if="scope.row.handleNote" :content="scope.row.handleNote" placement="top">
+              <div class="handle-note">{{ scope.row.handleNote }}</div>
+            </el-tooltip>
+          </template>
+          <span v-else class="muted">—</span>
+        </template>
+      </el-table-column>
       <el-table-column v-if="!isNarrow" label="目标用户" align="center" prop="targetUser" width="130" :show-overflow-tooltip="true">
         <template #default="scope">
           <span v-if="scope.row.targetUser">{{ scope.row.targetUser }}</span>
           <el-tag v-else size="small" type="info" effect="plain">全员</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" :width="isNarrow ? 200 : 270" fixed="right" class-name="small-padding fixed-width" v-if="checkPermi(['cat:reminder:edit', 'cat:reminder:remove'])">
+      <el-table-column label="操作" align="center" :width="isNarrow ? 200 : 310" fixed="right" class-name="small-padding fixed-width" v-if="checkPermi(['cat:reminder:list', 'cat:reminder:edit', 'cat:reminder:remove'])">
         <template #default="scope">
+          <!-- 用药待办：已联系医生/忽略，填结论后留档；助理没有编辑权限也要能处理 -->
+          <el-button v-if="scope.row.reminderType === '用药' && scope.row.handleStatus !== '1' && scope.row.handleStatus !== '2'"
+            link type="success" icon="Finished" @click="openHandle(scope.row)">处理</el-button>
           <el-button v-if="scope.row.status === '0'" link type="success" icon="Check" @click="handleMarkRead(scope.row)" v-hasPermi="['cat:reminder:edit']">已读</el-button>
           <el-button link type="warning" icon="Clock" @click="handleDefer(scope.row)" v-hasPermi="['cat:reminder:edit']">推迟</el-button>
           <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['cat:reminder:edit']">修改</el-button>
@@ -185,6 +201,29 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 用药疗程结束待办：已联系医生（填结论）或忽略，处理前一直留在列表 -->
+    <el-dialog title="处理疗程结束待办" v-model="handleOpen" width="500px" append-to-body>
+      <div class="handle-tip">{{ handleRow.content }}</div>
+      <el-form label-width="90px" class="mt12">
+        <el-form-item label="处理结果">
+          <el-radio-group v-model="handleForm.status">
+            <el-radio label="1">已联系医生</el-radio>
+            <el-radio label="2">忽略</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="结论">
+          <el-input v-model="handleForm.note" type="textarea" :rows="3" maxlength="500" show-word-limit
+            :placeholder="handleForm.status === '1' ? '如：已复查，继续用药 3 天 / 停药观察' : '可留空'" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button type="primary" :loading="handleLoading" @click="submitHandle">确 定</el-button>
+          <el-button @click="handleOpen = false">取 消</el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -198,7 +237,8 @@ import {
   generateCatReminder,
   markReadCatReminder,
   markReadBatchCatReminder,
-  deferCatReminder
+  deferCatReminder,
+  handleCatReminder
 } from '@/api/cat/reminder'
 import { listCatProfile } from '@/api/cat/profile'
 import { catLabelOf, formatCatLabel, useCatCache } from '@/utils/catCache'
@@ -226,7 +266,13 @@ const deferRow = ref({})
 // 推迟时是否同步顺延疫苗/驱虫台账的计划日期，默认同步，避免两边日期对不上
 const deferSyncPlan = ref(true)
 
-const typeOptions = ['疫苗', '驱虫', '回访', '库存', '转诊', '老龄', '其他']
+// 用药疗程结束待办：已联系医生（填结论）/ 忽略
+const handleOpen = ref(false)
+const handleLoading = ref(false)
+const handleRow = ref({})
+const handleForm = reactive({ status: '1', note: '' })
+
+const typeOptions = ['疫苗', '驱虫', '回访', '用药', '库存', '转诊', '老龄', '其他']
 
 const data = reactive({
   form: {},
@@ -260,8 +306,34 @@ function rowClassName({ row }) {
 }
 
 function typeTag(type) {
-  const map = { 疫苗: 'success', 驱虫: 'warning', 回访: 'primary', 库存: 'danger', 转诊: 'info', 老龄: 'warning' }
+  const map = { 疫苗: 'success', 驱虫: 'warning', 回访: 'primary', 用药: 'success', 库存: 'danger', 转诊: 'info', 老龄: 'warning' }
   return map[type] || 'info'
+}
+
+function openHandle(row) {
+  handleRow.value = row
+  handleForm.status = '1'
+  handleForm.note = ''
+  handleOpen.value = true
+}
+
+function submitHandle() {
+  if (handleForm.status === '1' && !handleForm.note.trim()) {
+    proxy.$modal.msgWarning('已联系医生请填写复查结论，方便后续追溯')
+    return
+  }
+  handleLoading.value = true
+  handleCatReminder({
+    reminderId: handleRow.value.reminderId,
+    handleStatus: handleForm.status,
+    handleNote: handleForm.note.trim()
+  }).then(() => {
+    proxy.$modal.msgSuccess('已处理')
+    handleOpen.value = false
+    getList()
+  }).finally(() => {
+    handleLoading.value = false
+  })
 }
 
 function loadCats() {
@@ -528,5 +600,28 @@ onActivated(() => {
 .defer-warn {
   color: var(--el-color-danger);
   font-weight: 600;
+}
+/* 用药待办：提醒正文预览 + 结论摘要 */
+.handle-tip {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+  line-height: 1.6;
+}
+.mt12 {
+  margin-top: 12px;
+}
+.handle-note {
+  margin-top: 2px;
+  max-width: 140px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muted {
+  color: var(--el-text-color-placeholder);
 }
 </style>

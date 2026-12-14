@@ -15,6 +15,9 @@ import com.ruoyi.cat.mapper.CatDewormMapper;
 import com.ruoyi.cat.mapper.CatReminderMapper;
 import com.ruoyi.cat.mapper.CatVaccineMapper;
 import com.ruoyi.cat.service.ICatReminderService;
+import com.ruoyi.cat.service.ICatStaffService;
+import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.common.utils.SecurityUtils;
 
 /**
  * 提醒通知 服务层实现
@@ -45,12 +48,36 @@ public class CatReminderServiceImpl implements ICatReminderService
     @Autowired
     private CatDewormMapper catDewormMapper;
 
+    @Autowired
+    private ICatStaffService staffService;
+
     @Override
     public CatReminder selectCatReminderById(Long reminderId)
     {
         CatReminder reminder = reminderIdMapper.selectCatReminderById(reminderId);
         conflictService.fillConflictTip(reminder);
         return reminder;
+    }
+
+    @Override
+    public void handle(Long reminderId, String handleStatus, String handleNote)
+    {
+        CatReminder exist = reminderIdMapper.selectCatReminderById(reminderId);
+        if (exist == null)
+        {
+            throw new ServiceException("提醒不存在或已删除");
+        }
+        if (!CatMedicationCourseService.TYPE_MEDICATION.equals(exist.getReminderType()))
+        {
+            throw new ServiceException("该提醒不需要处理状态，标记已读或推迟即可");
+        }
+        String status = handleStatus == null ? "0" : handleStatus.trim();
+        if (!"0".equals(status) && !"1".equals(status) && !"2".equals(status))
+        {
+            throw new ServiceException("不支持的处理状态");
+        }
+        reminderIdMapper.updateReminderHandle(reminderId, status, handleNote, staffService.currentStaffName());
+        markRead(reminderId, SecurityUtils.getUserId());
     }
 
     @Override

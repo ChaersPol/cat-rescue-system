@@ -40,6 +40,35 @@
 
 <script setup>
 import { headerCatReminder, markReadCatReminder, markAllReadCatReminder } from '@/api/cat/reminder'
+import { ElNotification } from 'element-plus'
+
+/** 已经弹过的用药提醒 id，避免每 60 秒轮询都弹一次（只记在本次会话） */
+const NOTIFIED_KEY = 'catMedReminderNotified'
+
+function readNotifiedIds() {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(NOTIFIED_KEY) || '[]'))
+  } catch (e) {
+    return new Set()
+  }
+}
+
+// 医生新开药 / 疗程结束：除了铃铛角标，再主动弹一次通知，避免助理没注意
+function notifyMedicationReminders(list) {
+  const shown = readNotifiedIds()
+  const fresh = (list || []).filter(n => n.reminderType === '用药' && n.status !== '1' && !shown.has(n.reminderId))
+  if (!fresh.length) return
+  fresh.forEach(n => {
+    shown.add(n.reminderId)
+    ElNotification({
+      title: n.title || '用药提醒',
+      message: n.content || '',
+      type: 'warning',
+      duration: 10000
+    })
+  })
+  sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify(Array.from(shown).slice(-200)))
+}
 
 const noticePopover = ref(null)
 const noticeList = ref([])
@@ -53,7 +82,7 @@ const router = useRouter()
 
 // 提醒类型对应的标签颜色，与提醒列表页保持一致
 function typeTag(type) {
-  const map = { 疫苗: 'success', 驱虫: 'warning', 回访: 'primary', 库存: 'danger', 转诊: 'info' }
+  const map = { 疫苗: 'success', 驱虫: 'warning', 回访: 'primary', 用药: 'success', 库存: 'danger', 转诊: 'info' }
   return map[type] || 'info'
 }
 
@@ -70,6 +99,7 @@ function loadHeader() {
   headerCatReminder().then(res => {
     noticeList.value = res.data || []
     unreadCount.value = res.unreadCount !== undefined ? res.unreadCount : 0
+    notifyMedicationReminders(noticeList.value)
   }).catch(() => {}).finally(() => {
     noticeLoading.value = false
   })

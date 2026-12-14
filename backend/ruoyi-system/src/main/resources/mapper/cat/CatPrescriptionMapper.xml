@@ -108,6 +108,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by sort, item_id
     </select>
 
+    <!-- 定时任务兜底：进行中的处方（疗程结束提醒不依赖打卡是否点了） -->
+    <select id="selectActiveForCourseReminder" resultMap="CatPrescriptionResult">
+        <include refid="selectCatPrescriptionVo"/>
+        where status = '0' and del_flag = '0' and start_date &lt;= #{date}
+        order by prescription_id
+    </select>
+
     <insert id="batchInsertItems">
         insert into cat_prescription_item
             (prescription_id, drug_name, dosage, administration, time_periods, days, interval_days, usage_note, sort)

@@ -67,4 +67,10 @@ public interface ICatReminderService
      * 读取配置 reminder.defer.default.days，缺失时返回 7
      */
     public int selectDefaultDeferDays();
+
+    /**
+     * 用药类待办的处理：0待处理 / 1已联系医生（可填结论）/ 2忽略。
+     * 处理完顺手标记当前用户已读，未处理前它一直留在列表里。
+     */
+    public void handle(Long reminderId, String handleStatus, String handleNote);
 }

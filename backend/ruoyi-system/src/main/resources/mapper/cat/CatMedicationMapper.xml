@@ -278,8 +278,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and drug_name = #{drugName}
     </select>
 
-    <!-- 医生改处方：只清掉「fromDate 起、还没完成打卡」的明细，已完成的原样保留 -->
-    <update id="deleteUnfinishedByPrescription">
+    <!-- 这味药今天之后还有没有用药记录；没有 = 今天这剂就是疗程最后一剂 -->
+    <select id="countFutureByDrug" resultType="int">
+        select count(*) from cat_medication
+         where del_flag = '0'
+           and cat_id = #{catId}
+           and prescription_id = #{prescriptionId}
+           and drug_name = #{drugName}
+           and use_date &gt; #{useDate}
+    </select>
+
+    <!-- 医生改处方：只清掉「fromDate 起、还没完成打卡」的明细，已完成的原样保留 -->    <update id="deleteUnfinishedByPrescription">
         update cat_medication m set m.del_flag = '2'
          where m.prescription_id = #{prescriptionId}
            and m.del_flag = '0'

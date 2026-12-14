@@ -48,6 +48,9 @@ public class CatMedicationServiceImpl implements ICatMedicationService
     @Autowired
     private CatLedgerStockService ledgerStockService;
 
+    @Autowired
+    private CatMedicationCourseService courseService;
+
     @Override
     public CatMedication selectCatMedicationById(Long medicationId)
     {
@@ -347,7 +350,13 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             }
             execMapper.updateExec(request);
         }
-        return execMapper.selectExec(request.getCatId(), request.getUseDate(), period);
+        CatMedicationExec result = execMapper.selectExec(request.getCatId(), request.getUseDate(), period);
+        if (complete)
+        {
+            // 今天是某味药的最后一剂时，顺手生成「疗程结束待复诊」提醒，并把文案带回前端弹窗
+            result.setCourseEndTips(courseService.onGroupCompleted(request.getCatId(), request.getUseDate(), period));
+        }
+        return result;
     }
 
     /**

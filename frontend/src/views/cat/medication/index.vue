@@ -704,6 +704,15 @@ function submitExec(complete) {
     }
   }
   saveCatMedicationExec(payload).then(res => {
+    const tips = (res && res.data && res.data.courseEndTips) || []
+    if (complete && tips.length) {
+      // 今天这批药里有到疗程最后一天的：提醒助理联系医生复查，别让「吃完了没人管」
+      proxy.$alert(
+        tips.join('；') + '。请留意用药后的情况，是否需要继续用药或停药，请联系医生复查确认。',
+        '疗程结束提醒',
+        { type: 'warning', confirmButtonText: '知道了' }
+      )
+    }
     proxy.$modal.msgSuccess(complete ? '已标记完成' : '已保存')
     execOpen.value = false
     // 展开缓存里的状态跟着变，避免还要手动刷新

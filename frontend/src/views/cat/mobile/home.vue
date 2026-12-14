@@ -119,7 +119,7 @@ function isRead(r) {
   return r.status === '1' || !!r.readTime
 }
 
-const TYPE_TAGS = { 疫苗: 'primary', 驱虫: 'info', 转诊: 'danger', 库存: 'warning', 回访: 'success', 其他: '' }
+const TYPE_TAGS = { 疫苗: 'primary', 驱虫: 'info', 转诊: 'danger', 库存: 'warning', 回访: 'success', 用药: 'success', 其他: '' }
 function typeTag(t) { return TYPE_TAGS[t] || 'info' }
 
 function formatDate(d) {

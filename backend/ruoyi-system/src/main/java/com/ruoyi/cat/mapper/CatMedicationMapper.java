@@ -54,6 +54,14 @@ public interface CatMedicationMapper
                              @Param("prescriptionId") Long prescriptionId);
 
     /**
+     * 某味药在今天之后还有没有用药记录：没有就说明今天这剂是疗程最后一剂
+     */
+    public int countFutureByDrug(@Param("catId") Long catId,
+                                 @Param("prescriptionId") Long prescriptionId,
+                                 @Param("drugName") String drugName,
+                                 @Param("useDate") Date useDate);
+
+    /**
      * 医生改处方后用：软删某张处方下「fromDate 之后、还没完成打卡」的明细，
      * 已完成的记录一律不动（历史不能跟着变）
      */

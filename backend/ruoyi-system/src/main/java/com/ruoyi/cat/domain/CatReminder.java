@@ -64,6 +64,20 @@ public class CatReminder extends BaseEntity
     @Excel(name = "已读时间", dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date readTime;
 
+    /** 处理状态（NULL或0待处理 1已联系医生 2忽略），目前用于「用药」类待办 */
+    @Excel(name = "处理状态", readConverterExp = "null=待处理,0=待处理,1=已联系医生,2=忽略")
+    private String handleStatus;
+    /** 处理结论（如是否停药、复查结果） */
+    @Excel(name = "处理结论")
+    private String handleNote;
+    /** 处理人 */
+    @Excel(name = "处理人")
+    private String handleBy;
+    /** 处理时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    @Excel(name = "处理时间", dateFormat = "yyyy-MM-dd HH:mm:ss")
+    private Date handleTime;
+
     /** 用药冲突提示（非表字段，实时计算，为空表示无冲突） */
     private String conflictTip;
     /** 是否存在用药冲突（非表字段） */
@@ -231,6 +245,47 @@ public class CatReminder extends BaseEntity
     {
         this.readTime = readTime;
     }
+
+    public String getHandleStatus()
+    {
+        return handleStatus;
+    }
+
+    public void setHandleStatus(String handleStatus)
+    {
+        this.handleStatus = handleStatus;
+    }
+
+    public String getHandleNote()
+    {
+        return handleNote;
+    }
+
+    public void setHandleNote(String handleNote)
+    {
+        this.handleNote = handleNote;
+    }
+
+    public String getHandleBy()
+    {
+        return handleBy;
+    }
+
+    public void setHandleBy(String handleBy)
+    {
+        this.handleBy = handleBy;
+    }
+
+    public Date getHandleTime()
+    {
+        return handleTime;
+    }
+
+    public void setHandleTime(Date handleTime)
+    {
+        this.handleTime = handleTime;
+    }
+
     public Long getCatBaseId()
     {
         return catBaseId;
@@ -266,6 +321,10 @@ public class CatReminder extends BaseEntity
             .append("deferCount", getDeferCount())
             .append("status", getStatus())
             .append("targetUser", getTargetUser())
+            .append("handleStatus", getHandleStatus())
+            .append("handleNote", getHandleNote())
+            .append("handleBy", getHandleBy())
+            .append("handleTime", getHandleTime())
             .append("readTime", getReadTime())
             .append("createBy", getCreateBy())
             .append("createTime", getCreateTime())

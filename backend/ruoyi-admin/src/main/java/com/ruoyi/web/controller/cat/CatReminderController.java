@@ -91,10 +91,24 @@ public class CatReminderController extends BaseController
     }
 
     /**
+     * 处理用药类待办：已联系医生（可填结论）/ 忽略
+     * 不做菜单权限限制：谁能看到这条提醒，谁就能处理，避免助理被权限卡住。
+     */
+    @PutMapping("/handle")
+    public AjaxResult handle(@RequestBody CatReminder body)
+    {
+        if (body == null || body.getReminderId() == null)
+        {
+            return error("缺少提醒id");
+        }
+        reminderIdService.handle(body.getReminderId(), body.getHandleStatus(), body.getHandleNote());
+        return success();
+    }
+
+    /**
      * 批量标记提醒为已读（只影响当前登录用户）
      */
-    @PutMapping("/batchRead")
-    public AjaxResult markReadBatch(@RequestBody Long[] reminderIds)
+    @PutMapping("/batchRead")    public AjaxResult markReadBatch(@RequestBody Long[] reminderIds)
     {
         int count = reminderIdService.markReadBatch(reminderIds, getUserId());
         return success("已标记 " + count + " 条为已读");

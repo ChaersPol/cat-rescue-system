@@ -92,3 +92,12 @@ export function deferCatReminder(reminderId, days, syncPlanDate = true) {
     params: { days, syncPlanDate }
   })
 }
+
+// 处理用药类待办：已联系医生（可填结论）/ 忽略
+export function handleCatReminder(data) {
+  return request({
+    url: '/cat/reminder/handle',
+    method: 'put',
+    data: data
+  })
+}

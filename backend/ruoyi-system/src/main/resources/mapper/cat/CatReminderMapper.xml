@@ -17,6 +17,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="deferCount" column="defer_count" />
         <result property="status" column="status" />
         <result property="targetUser" column="target_user" />
+        <result property="handleStatus" column="handle_status" />
+        <result property="handleNote" column="handle_note" />
+        <result property="handleBy" column="handle_by" />
+        <result property="handleTime" column="handle_time" />
         <result property="readTime" column="read_time" />
         <result property="createBy" column="create_by" />
         <result property="createTime" column="create_time" />
@@ -26,7 +30,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectCatReminderVo">
-        select reminder_id, cat_id, source_type, source_id, reminder_type, title, content, remind_date, origin_date, defer_count, status, target_user, read_time, create_by, create_time, update_by, update_time, remark from cat_reminder
+        select reminder_id, cat_id, source_type, source_id, reminder_type, title, content, remind_date, origin_date, defer_count, status, target_user, handle_status, handle_note, handle_by, handle_time, read_time, create_by, create_time, update_by, update_time, remark from cat_reminder
     </sql>
 
     <!-- 目标用户过滤：为空表示全员；管理员通过 scopeAll 跳过限制 -->
@@ -46,7 +50,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                c.reminder_type, c.title, c.content, c.remind_date,
                c.origin_date, c.defer_count,
                case when r.read_id is not null then '1' else '0' end as status,
-               c.target_user, r.read_time, c.create_by, c.create_time, c.update_by, c.update_time, c.remark
+               c.target_user, r.read_time, c.create_by, c.create_time, c.update_by, c.update_time, c.remark,
+               c.handle_status, c.handle_note, c.handle_by, c.handle_time
         from cat_reminder c
         left join cat_reminder_read r
                on r.reminder_id = c.reminder_id and r.user_id = ifnull(#{currentUserId}, 0)
@@ -132,6 +137,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="remindDate != null">remind_date,</if>
             <if test="status != null">status,</if>
             <if test="targetUser != null">target_user,</if>
+            <if test="handleStatus != null">handle_status,</if>
             <if test="readTime != null">read_time,</if>
             <if test="createBy != null and createBy != ''">create_by,</if>
             create_time
@@ -145,6 +151,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="remindDate != null">#{remindDate},</if>
             <if test="status != null">#{status},</if>
             <if test="targetUser != null">#{targetUser},</if>
+            <if test="handleStatus != null">#{handleStatus},</if>
             <if test="readTime != null">#{readTime},</if>
             <if test="createBy != null and createBy != ''">#{createBy},</if>
             sysdate()
@@ -234,6 +241,41 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           <foreach collection="postNames" item="name" open="(" separator="," close=")">#{name}</foreach>
         order by u.user_name
     </select>
+
+    <!-- 病房授权助理：猫在哪个病房，就通知管这个病房的助理 -->
+    <select id="selectWardAssistantNames" resultType="String">
+        select distinct u.user_name
+        from cat_ward_auth a
+        inner join sys_user u on u.user_id = a.user_id
+        where a.ward_id = #{wardId}
+          and u.del_flag = '0' and u.status = '0'
+        order by u.user_name
+    </select>
+
+    <!-- 用药待办的处理结果：已联系医生（填结论）/ 忽略 -->
+    <update id="updateReminderHandle">
+        update cat_reminder
+           set handle_status = #{handleStatus},
+               handle_note   = #{handleNote},
+               handle_by     = #{handleBy},
+               handle_time   = sysdate(),
+               update_time   = sysdate()
+         where reminder_id = #{reminderId}
+    </update>
+
+    <!-- 处方调整后，关掉该处方下还没处理的结疗待办，避免继续误报 -->
+    <update id="closePendingCourseReminders">
+        update cat_reminder
+           set handle_status = '2',
+               handle_note   = #{note},
+               handle_by     = #{operator},
+               handle_time   = sysdate(),
+               update_time   = sysdate()
+         where reminder_type = '用药'
+           and source_id = #{prescriptionId}
+           and title like '疗程结束%'
+           and (handle_status is null or handle_status = '0')
+    </update>
 
     <!-- 台账改期反向同步：按来源业务记录取提醒 -->
     <select id="selectRemindersBySource" resultMap="CatReminderResult">

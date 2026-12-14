@@ -94,6 +94,26 @@ public interface CatReminderMapper
     public List<String> selectUserNamesByPostNames(@Param("postNames") List<String> postNames);
 
     /**
+     * 查询某病房授权的助理登录名（病房授权表 cat_ward_auth）
+     */
+    public List<String> selectWardAssistantNames(@Param("wardId") Long wardId);
+
+    /**
+     * 记录用药类待办的处理结果（已联系医生 / 忽略 + 结论）
+     */
+    public int updateReminderHandle(@Param("reminderId") Long reminderId,
+                                    @Param("handleStatus") String handleStatus,
+                                    @Param("handleNote") String handleNote,
+                                    @Param("handleBy") String handleBy);
+
+    /**
+     * 处方调整后，关闭该处方下尚未处理的「疗程结束待复诊」提醒，避免继续误报
+     */
+    public int closePendingCourseReminders(@Param("prescriptionId") Long prescriptionId,
+                                           @Param("note") String note,
+                                           @Param("operator") String operator);
+
+    /**
      * 查询某条业务记录（疫苗/驱虫）对应的全部提醒
      * 台账改了「下次接种 / 下次驱虫」时，按这个把提醒日期一起改掉
      */

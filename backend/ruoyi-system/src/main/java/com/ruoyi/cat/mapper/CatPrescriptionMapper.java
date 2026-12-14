@@ -28,6 +28,11 @@ public interface CatPrescriptionMapper
 
     List<CatPrescriptionItem> selectItemsByPrescriptionId(Long prescriptionId);
 
+    /**
+     * 进行中的处方（定时任务兜底判断疗程是否在昨天结束用）
+     */
+    List<CatPrescription> selectActiveForCourseReminder(@Param("date") java.util.Date date);
+
     int batchInsertItems(List<CatPrescriptionItem> items);
 
     int deleteItemsByPrescriptionId(Long prescriptionId);

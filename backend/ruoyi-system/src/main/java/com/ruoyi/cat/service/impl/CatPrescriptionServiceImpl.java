@@ -52,6 +52,9 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
     @Autowired
     private ICatStaffService staffService;
 
+    @Autowired
+    private CatMedicationCourseService courseService;
+
     @Override
     public CatPrescription selectCatPrescriptionById(Long prescriptionId)
     {
@@ -109,6 +112,8 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             replaceItems(prescription);
             writeLog(prescription, "新增", describe(prescription));
             expand(prescription, from);
+            // 新开方提醒：推给该猫所在病房的授权助理 + 医生
+            courseService.onPrescriptionSaved(prescription, true, true);
             return prescription.getPrescriptionId();
         }
 
@@ -120,6 +125,9 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         old.setItems(prescriptionMapper.selectItemsByPrescriptionId(old.getPrescriptionId()));
         // 先算差异：改完就比不出来了
         String diff = diffText(old, prescription, from);
+        // 药品或天数变了才算「方案调整」，只改医嘱不重复打扰助理
+        boolean planChanged = !itemsText(old.getItems()).equals(itemsText(prescription.getItems()))
+                || !Objects.equals(old.getDays(), prescription.getDays());
         // 药曾经被删光（处方已停用）后又重新加回来：跟着重新启用，否则列表里还挂着「已停用」
         if (STATUS_STOPPED.equals(old.getStatus()))
         {
@@ -132,6 +140,8 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         medicationMapper.deleteUnfinishedByPrescription(prescription.getPrescriptionId(), toDate(from));
         expand(prescription, from);
         writeLog(prescription, "修改", diff);
+        // 改方：先关掉已失效的结疗待办，方案真变了再通知助理
+        courseService.onPrescriptionSaved(prescription, false, planChanged);
         return prescription.getPrescriptionId();
     }
 
@@ -151,6 +161,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         update.setUpdateBy(SecurityUtils.getUsername());
         prescriptionMapper.updateCatPrescription(update);
         medicationMapper.deleteUnfinishedByPrescriptionAll(prescriptionId);
+        courseService.onPrescriptionStopped(prescriptionId);
         CatPrescription logTarget = new CatPrescription();
         logTarget.setPrescriptionId(prescriptionId);
         logTarget.setCatId(old.getCatId());
@@ -182,6 +193,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         update.setStatus(STATUS_STOPPED);
         update.setUpdateBy(SecurityUtils.getUsername());
         prescriptionMapper.updateCatPrescription(update);
+        courseService.onPrescriptionStopped(prescriptionId);
         CatPrescription logTarget = new CatPrescription();
         logTarget.setPrescriptionId(prescriptionId);
         logTarget.setCatId(old.getCatId());
@@ -201,6 +213,7 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         medicationMapper.deleteUnfinishedByPrescriptionAll(prescriptionId);
         prescriptionMapper.deleteItemsByPrescriptionId(prescriptionId);
         prescriptionMapper.deleteCatPrescriptionById(prescriptionId);
+        courseService.onPrescriptionStopped(prescriptionId);
     }
 
     /** 只有医生和管理岗能开方 / 改方：助理只负责照着执行 */
