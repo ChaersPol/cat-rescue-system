@@ -91,8 +91,8 @@
                   <div class="photo-cap">{{ coverFold(c) || '特征照片' }}</div>
                 </td>
                 <td colspan="4" class="card-title">
-                  猫咪信息卡
-                  <span class="card-meta">{{ c.archiveNo }}<template v-if="statusLabel(c.status)">｜{{ statusLabel(c.status) }}</template></span>
+                  <div>猫咪信息卡</div>
+                  <div class="card-meta">{{ c.archiveNo }}<template v-if="statusLabel(c.status)">｜{{ statusLabel(c.status) }}</template></div>
                 </td>
                 <td rowspan="4" class="qr-cell">
                   <img v-if="c.qrCode" :src="c.qrCode" class="qr" alt="二维码" />
@@ -783,22 +783,31 @@ onMasterDataChanged(MASTER_KIND.BASE, () => {
   word-break: break-word;
 }
 .card-title {
-  position: relative;
   height: 12mm;
+  /* 两行内容压缩上下内边距，整行仍保持 12mm，不影响一页两张的排版 */
+  padding: 0.6mm 2mm;
   text-align: center;
   vertical-align: middle !important;
   font-size: 18pt;
   font-weight: 700;
   letter-spacing: 4px;
+  /* 标题与编号分两行排：编号再长也不会压到「猫咪信息卡」上（iOS 缩放后字体变宽尤其明显） */
+  line-height: 1.15;
 }
 .card-meta {
-  position: absolute;
-  right: 3mm;
-  bottom: 1.2mm;
+  display: block;
+  margin-top: 0.3mm;
+  padding-right: 1mm;
   font-size: 7.5pt;
   font-weight: 400;
   letter-spacing: 0;
+  line-height: 1.15;
   color: #666;
+  text-align: right;
+  /* 编号+状态过长时省略，避免换行把整张卡撑高 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* 位置行：基地 · 病房，加粗居中，隔着笼子也能一眼看清 */
 .card-loc {
