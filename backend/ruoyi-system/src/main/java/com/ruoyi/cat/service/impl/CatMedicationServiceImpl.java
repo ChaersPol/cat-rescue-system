@@ -67,13 +67,26 @@ public class CatMedicationServiceImpl implements ICatMedicationService
     @Override
     public List<CatMedicationGroup> selectCatMedicationGroupList(CatMedicationGroup query)
     {
-        return medicationIdMapper.selectCatMedicationGroupList(query);
+        List<CatMedicationGroup> list = medicationIdMapper.selectCatMedicationGroupList(query);
+        // 列表直接展示「药名 + 剂量 + 共N天 + 第几天」，助理不用展开也知道吃到哪一步
+        for (CatMedicationGroup group : list)
+        {
+            List<CatMedication> details = medicationIdMapper.selectGroupDetails(group.getCatId(), group.getUseDate(),
+                    group.getTimePeriod() == null ? "" : group.getTimePeriod());
+            CatMedicationCourseService.CourseSummary summary = courseService.summarize(details);
+            group.setDrugPlans(summary.getPlansText());
+            group.setCourseText(summary.getCourseText());
+        }
+        return list;
     }
 
     @Override
     public List<CatMedication> selectGroupDetails(Long catId, Date useDate, String timePeriod)
     {
-        return medicationIdMapper.selectGroupDetails(catId, useDate, timePeriod == null ? "" : timePeriod);
+        List<CatMedication> details = medicationIdMapper.selectGroupDetails(catId, useDate, timePeriod == null ? "" : timePeriod);
+        // 明细里也带上每味药的疗程天数与进度
+        courseService.summarize(details);
+        return details;
     }
 
     /**

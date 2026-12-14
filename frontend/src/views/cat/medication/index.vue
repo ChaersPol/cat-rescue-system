@@ -75,10 +75,11 @@
             </div>
             <div class="card-meta">
                <span>{{ row.drugCount }} 种药</span>
+               <span v-if="row.courseText" class="course-text">{{ row.courseText }}</span>
                <span v-if="row.executor">执行人 {{ row.executor }}</span>
                <span v-if="isDone(row) && row.execTime">{{ timeOnly(row.execTime) }} 完成</span>
             </div>
-            <div class="card-drugs">{{ row.drugNames }}</div>
+            <div class="card-drugs">{{ row.drugPlans || row.drugNames }}</div>
             <div class="card-actions">
                <el-button v-if="isDone(row)" size="small" @click="openExec(row, 'photos')">补照片</el-button>
                <el-button v-if="isDone(row)" size="small" type="warning" plain @click="revoke(row)">撤回</el-button>
@@ -92,6 +93,7 @@
                      <span class="detail-drug">{{ d.drugName }}</span>
                      <span class="detail-dosage">{{ d.dosage || '—' }}</span>
                      <span class="detail-way">{{ adminLabel(d.administration) }}</span>
+                     <span v-if="d.courseText" class="detail-course">{{ d.courseText }}</span>
                   </div>
                   <div class="card-photos" v-if="row.photos">
                      <div v-for="(p, i) in photoList(row.photos)" :key="i" class="photo-cell">
@@ -115,6 +117,12 @@
                   <el-table :data="detailOf(scope.row)" size="small" border class="detail-table">
                      <el-table-column label="药品名称" prop="drugName" min-width="160" :show-overflow-tooltip="true" />
                      <el-table-column label="剂量" prop="dosage" width="120" :show-overflow-tooltip="true" />
+                     <el-table-column label="疗程" width="90" align="center">
+                        <template #default="d">{{ d.row.courseDays ? '共' + d.row.courseDays + '天' : '—' }}</template>
+                     </el-table-column>
+                     <el-table-column label="进度" width="120" align="center">
+                        <template #default="d">{{ d.row.courseText || '—' }}</template>
+                     </el-table-column>
                      <el-table-column label="给药方式" width="100" align="center">
                         <template #default="d">{{ adminLabel(d.row.administration) }}</template>
                      </el-table-column>
@@ -168,7 +176,8 @@
          <el-table-column label="药品" min-width="220" :show-overflow-tooltip="true">
             <template #default="scope">
                <el-tag size="small" type="primary" effect="plain">{{ scope.row.drugCount }} 种</el-tag>
-               <span class="drug-names">{{ scope.row.drugNames }}</span>
+               <span class="drug-names">{{ scope.row.drugPlans || scope.row.drugNames }}</span>
+               <el-tag v-if="scope.row.courseText" size="small" type="success" effect="plain" class="course-tag">{{ scope.row.courseText }}</el-tag>
             </template>
          </el-table-column>
          <el-table-column label="执行人" prop="executor" width="100" align="center">
@@ -1059,6 +1068,18 @@ watch(() => route.query, () => openQuickEntry())
 }
 .detail-way {
   color: var(--el-text-color-secondary);
+}
+/* 疗程进度：第2天/共7天，单独用主色，扫一眼就知道吃到哪了 */
+.course-text {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+.course-tag {
+  margin-left: 6px;
+}
+.detail-course {
+  color: var(--el-color-primary);
+  font-size: 12px;
 }
 .card-photos {
   display: flex;

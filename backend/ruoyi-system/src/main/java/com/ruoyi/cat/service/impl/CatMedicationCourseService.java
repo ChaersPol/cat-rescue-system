@@ -2,10 +2,13 @@ package com.ruoyi.cat.service.impl;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -182,6 +185,153 @@ public class CatMedicationCourseService
             }
         }
         return count;
+    }
+
+    /**
+     * 打卡列表用：把一组的药补上「剂量 + 疗程天数 + 第几天」。
+     * <p>
+     * 每味药的结果写回明细（courseDays / courseText），同时汇总成一行文案：
+     * drugPlans 如「氟康唑 5mg/kg（共7天）、甲硝唑 10mg/kg（共5天）」；
+     * courseText 只有所有药疗程一致时才给（第2天/共7天），否则为空，让展开明细按药看。
+     */
+    public CourseSummary summarize(List<CatMedication> details)
+    {
+        CourseSummary summary = new CourseSummary();
+        if (details == null || details.isEmpty())
+        {
+            return summary;
+        }
+        Map<Long, CatPrescription> rxCache = new HashMap<>();
+        List<String> plans = new ArrayList<>();
+        Set<String> progresses = new LinkedHashSet<>();
+        for (CatMedication detail : details)
+        {
+            String drug = detail.getDrugName() == null ? "" : detail.getDrugName().trim();
+            if (drug.isEmpty())
+            {
+                continue;
+            }
+            StringBuilder plan = new StringBuilder(drug);
+            if (StringUtils.isNotEmpty(detail.getDosage()))
+            {
+                plan.append(' ').append(detail.getDosage().trim());
+            }
+            if (detail.getPrescriptionId() != null)
+            {
+                CatPrescription rx = rxCache.computeIfAbsent(detail.getPrescriptionId(),
+                        prescriptionMapper::selectCatPrescriptionById);
+                if (rx != null)
+                {
+                    Integer days = itemDays(rx, drug);
+                    int interval = itemInterval(rx, drug);
+                    if (days != null && days > 0)
+                    {
+                        plan.append("（共").append(days).append("天）");
+                        String progress = progressText(rx.getStartDate(), detail.getUseDate(), days, interval);
+                        if (progress != null)
+                        {
+                            detail.setCourseDays(days);
+                            detail.setCourseText(progress);
+                            progresses.add(progress);
+                        }
+                    }
+                }
+            }
+            plans.add(plan.toString());
+        }
+        summary.setPlansText(String.join("、", plans));
+        summary.setCourseText(progresses.size() == 1 ? progresses.iterator().next() : null);
+        return summary;
+    }
+
+    /** 第几天/第几次：每天用药按天，间隔用药按实际给药次数，避免「第2天」却没药的歧义 */
+    private String progressText(Date startDate, Date useDate, int days, int interval)
+    {
+        if (startDate == null || useDate == null)
+        {
+            return null;
+        }
+        int dayIndex = (int) ChronoUnit.DAYS.between(toLocalDate(startDate), toLocalDate(useDate)) + 1;
+        if (dayIndex < 1)
+        {
+            return null;
+        }
+        if (interval <= 1)
+        {
+            return "第" + dayIndex + "天/共" + days + "天";
+        }
+        int total = (days - 1) / interval + 1;
+        int index = (dayIndex - 1) / interval + 1;
+        if (index > total)
+        {
+            return null;
+        }
+        return "第" + index + "次/共" + total + "次";
+    }
+
+    private Integer itemDays(CatPrescription rx, String drug)
+    {
+        CatPrescriptionItem item = findItem(rx, drug);
+        if (item != null && item.getDays() != null && item.getDays() > 0)
+        {
+            return item.getDays();
+        }
+        return safeDays(rx);
+    }
+
+    private int itemInterval(CatPrescription rx, String drug)
+    {
+        CatPrescriptionItem item = findItem(rx, drug);
+        return item == null || item.getIntervalDays() == null || item.getIntervalDays() < 1 ? 1 : item.getIntervalDays();
+    }
+
+    private CatPrescriptionItem findItem(CatPrescription rx, String drug)
+    {
+        List<CatPrescriptionItem> items = rx.getItems();
+        if (items == null || items.isEmpty())
+        {
+            items = prescriptionMapper.selectItemsByPrescriptionId(rx.getPrescriptionId());
+            // 同一处方会按药调用多次，取一次挂到对象上，避免重复查库
+            rx.setItems(items);
+        }
+        if (items != null)
+        {
+            for (CatPrescriptionItem item : items)
+            {
+                if (drug.equals(item.getDrugName()))
+                {
+                    return item;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 一组用药的展示摘要（非表字段） */
+    public static class CourseSummary
+    {
+        private String plansText;
+        private String courseText;
+
+        public String getPlansText()
+        {
+            return plansText;
+        }
+
+        public void setPlansText(String plansText)
+        {
+            this.plansText = plansText;
+        }
+
+        public String getCourseText()
+        {
+            return courseText;
+        }
+
+        public void setCourseText(String courseText)
+        {
+            this.courseText = courseText;
+        }
     }
 
     private boolean createCourseEndReminder(Long catId, CatPrescription prescription, String drugName,

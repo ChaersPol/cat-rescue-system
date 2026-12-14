@@ -33,6 +33,12 @@ public class CatMedicationGroup extends BaseEntity
     private Integer drugCount;
     /** 该组药品名称（顿号拼接，列表里给个概览） */
     private String drugNames;
+
+    /** 药品方案摘要：药名 + 剂量 + 疗程（非表字段，列表直接展示，不用展开） */
+    private String drugPlans;
+
+    /** 疗程进度：如「第2天/共7天」「第2次/共4次」；同组多药疗程不一致时为空（展开明细按药看） */
+    private String courseText;
     /** 来源处方id（组内任一条带处方即算） */
     private Long prescriptionId;
     /** 执行状态（0未完成 1已完成），同时兼作筛选条件 */
@@ -127,6 +133,26 @@ public class CatMedicationGroup extends BaseEntity
     public void setDrugNames(String drugNames)
     {
         this.drugNames = drugNames;
+    }
+
+    public String getDrugPlans()
+    {
+        return drugPlans;
+    }
+
+    public void setDrugPlans(String drugPlans)
+    {
+        this.drugPlans = drugPlans;
+    }
+
+    public String getCourseText()
+    {
+        return courseText;
+    }
+
+    public void setCourseText(String courseText)
+    {
+        this.courseText = courseText;
     }
 
     public Long getPrescriptionId()

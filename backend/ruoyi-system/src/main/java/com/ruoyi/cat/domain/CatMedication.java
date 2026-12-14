@@ -29,6 +29,12 @@ public class CatMedication extends BaseEntity
      */
     private Long assistantUserId;
 
+    /** 疗程总天数（非表字段，来自处方明细，给打卡列表展示用） */
+    private Integer courseDays;
+
+    /** 疗程进度文案：每天用药「第2天/共7天」，间隔用药「第2次/共4次」 */
+    private String courseText;
+
     /**
      * 完成状态（筛选条件，非本表字段）
      * <p>
@@ -266,6 +272,26 @@ public class CatMedication extends BaseEntity
     public void setAssistantUserId(Long assistantUserId)
     {
         this.assistantUserId = assistantUserId;
+    }
+
+    public Integer getCourseDays()
+    {
+        return courseDays;
+    }
+
+    public void setCourseDays(Integer courseDays)
+    {
+        this.courseDays = courseDays;
+    }
+
+    public String getCourseText()
+    {
+        return courseText;
+    }
+
+    public void setCourseText(String courseText)
+    {
+        this.courseText = courseText;
     }
 
     public String getExecStatus()

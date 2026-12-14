@@ -592,8 +592,11 @@ public class CatProfileController extends BaseController
             drugs.add(drug);
             lines.computeIfAbsent(catId, k -> new ArrayList<>())
                  // 只写医生填的剂量：库存扣减量（×0.4ml）是内部数据，卡片上不体现
+                 // 末尾带疗程天数，护理人员一眼知道还要吃几天
                  .add(joinLine(drug, dosageText(text(row.get("dosage"))),
-                               text(row.get("administration")), text(row.get("periods"))));
+                               text(row.get("administration")), text(row.get("periods")),
+                               intervalText(row.get("intervalDays")),
+                               daysText(row.get("itemDays"), row.get("days"))));
         }
 
         // 兜底：没有处方的猫，用最近用药台账按药名归并，时段合并成「早,晚」
@@ -687,6 +690,40 @@ public class CatProfileController extends BaseController
     private static String dosageText(String dosage)
     {
         return dosage == null ? "" : dosage.trim();
+    }
+
+    /** 疗程天数：这味药单独设过天数就用自己的，没设就用处方总天数 */
+    private static String daysText(Object itemDays, Object rxDays)
+    {
+        Object days = itemDays != null ? itemDays : rxDays;
+        if (days == null)
+        {
+            return "";
+        }
+        String text = String.valueOf(days).trim();
+        if (text.isEmpty() || "0".equals(text))
+        {
+            return "";
+        }
+        return "共" + text + "天";
+    }
+
+    /** 间隔用药标出来，避免按「每天」去理解卡片 */
+    private static String intervalText(Object intervalDays)
+    {
+        if (intervalDays == null)
+        {
+            return "";
+        }
+        try
+        {
+            int interval = Integer.parseInt(String.valueOf(intervalDays).trim());
+            return interval > 1 ? "每" + interval + "天1次" : "";
+        }
+        catch (NumberFormatException e)
+        {
+            return "";
+        }
     }
 
     private String shortDate(Object date)
