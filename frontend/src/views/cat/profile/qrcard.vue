@@ -72,7 +72,8 @@
               <el-button v-if="pickedMap[c.catId]" size="small" text icon="RefreshLeft" @click="resetCover(c)">恢复默认</el-button>
             </div>
           </div>
-          <div class="cat-card" :style="zoomStyle">
+          <div class="card-scale" :style="scaleBoxStyle(c)">
+          <div class="cat-card" :ref="el => setCardEl(c.catId, el)" :style="scaleInnerStyle">
           <table class="card-tb">
             <colgroup>
               <col class="col-photo" />
@@ -128,6 +129,7 @@
               </tr>
             </tbody>
           </table>
+          </div>
           </div>
         </div>
       </div>
@@ -470,20 +472,49 @@ async function onFilePicked(e) {
   }
 }
 
-/** 窄屏时整张卡等比缩小，手机上也能一屏看到完整卡片（打印时强制还原） */
+/** 窄屏时整张卡等比缩小，手机上也能一屏看到完整卡片（打印时强制还原）
+ *  用 transform:scale 而不是 zoom：iOS Safari 的 zoom 会把表格边框吃掉（竖线整片消失） */
 const sheetRef = ref(null)
 const cardZoom = ref(1)
-const zoomStyle = computed(() => (cardZoom.value < 1 ? { zoom: String(cardZoom.value) } : undefined))
+const cardEls = new Map()
+const cardSizes = ref({})
+
+const scaleInnerStyle = computed(() => (cardZoom.value < 1
+  ? { transform: `scale(${cardZoom.value})`, transformOrigin: 'top left' }
+  : undefined))
+
+/** transform 不改变布局尺寸，外层要按缩放后的宽高把位置占出来，否则相邻卡片会叠在一起 */
+function scaleBoxStyle(c) {
+  const size = cardSizes.value[c.catId]
+  if (cardZoom.value >= 1 || !size) return undefined
+  return { width: `${size.w * cardZoom.value}px`, height: `${size.h * cardZoom.value}px` }
+}
+
+function setCardEl(catId, el) {
+  if (el) cardEls.set(catId, el)
+  else cardEls.delete(catId)
+}
+
+/** offsetWidth/offsetHeight 取的是未缩放的布局尺寸，正好用来算占位 */
+function measureCards() {
+  const next = {}
+  cardEls.forEach((el, id) => {
+    if (el) next[id] = { w: el.offsetWidth, h: el.offsetHeight }
+  })
+  cardSizes.value = next
+}
 
 // 190mm 在 96dpi 下约 718px
 const CARD_BASE_WIDTH = 718
 
-function syncZoom() {
+async function syncZoom() {
   if (typeof window === 'undefined') return
   // 用预览容器的实际宽度来算：窗口宽度里还含侧栏和页面内边距，直接拿 innerWidth 会偏大，卡片还是会溢出
   const sheetWidth = sheetRef.value ? sheetRef.value.clientWidth : 0
   const avail = (sheetWidth || Math.min(window.innerWidth || 0, document.documentElement.clientWidth || 0) - 32) - 4
   cardZoom.value = avail >= CARD_BASE_WIDTH ? 1 : Math.max(0.3, Number((avail / CARD_BASE_WIDTH).toFixed(3)))
+  await nextTick()
+  measureCards()
 }
 
 // 勾选后卡片才渲染出来，此时再按容器宽度同步一次
@@ -883,7 +914,7 @@ onMasterDataChanged(MASTER_KIND.BASE, () => {
   .card-sheet {
     padding: 12px 0;
     gap: 12px;
-    /* 缩放万一没生效（部分内核不支持 zoom），至少还能横向滚动看全整张卡 */
+    /* 缩放万一没生效，至少还能横向滚动看全整张卡 */
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
@@ -930,13 +961,14 @@ onMasterDataChanged(MASTER_KIND.BASE, () => {
     padding: 0 !important;
     border-radius: 0 !important;
   }
+  /* 手机上为了看全整卡做过缩放，打印必须还原成真实尺寸 */
+  .card-scale { width: auto !important; height: auto !important; display: block !important; }
   .cat-card {
     box-shadow: none !important;
     margin: 0 0 8mm 0 !important;
     page-break-inside: avoid;
     break-inside: avoid;
-    /* 手机上为了看全整卡做过缩放，打印必须还原成真实尺寸 */
-    zoom: 1 !important;
+    transform: none !important;
   }
   .card-box { display: block !important; }
   .cat-card:last-child { margin-bottom: 0 !important; }
