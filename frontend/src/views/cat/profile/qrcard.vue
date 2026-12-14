@@ -286,12 +286,9 @@ function weightVal(w) {
   return String(w).replace(/\s*(kg|KG|Kg|公斤|千克)\s*/g, '').trim()
 }
 
-// 用药只留最近 4 行，超出用省略提示，避免撑破格子
+// 用药全部显示，不再截断：药多了也要让护理人员看到完整方案
 function medText(text) {
-  const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean)
-  if (!lines.length) return ''
-  if (lines.length <= 4) return lines.join('\n')
-  return lines.slice(0, 3).join('\n') + '\n…共 ' + lines.length + ' 条'
+  return String(text || '').split('\n').map(s => s.trim()).filter(Boolean).join('\n')
 }
 
 // 长文本截断，保证打印时格子高度可控（卡片是固定高度表单）

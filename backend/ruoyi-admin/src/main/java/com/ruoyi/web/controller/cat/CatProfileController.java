@@ -591,8 +591,8 @@ public class CatProfileController extends BaseController
             }
             drugs.add(drug);
             lines.computeIfAbsent(catId, k -> new ArrayList<>())
-                 .add(joinLine(drug, quantityText(row.get("quantity"), row.get("unit")),
-                               dosageText(text(row.get("dosage"))),
+                 // 只写医生填的剂量：库存扣减量（×0.4ml）是内部数据，卡片上不体现
+                 .add(joinLine(drug, dosageText(text(row.get("dosage"))),
                                text(row.get("administration")), text(row.get("periods"))));
         }
 
@@ -683,34 +683,10 @@ public class CatProfileController extends BaseController
         return sb.toString();
     }
 
-    /** 数量带乘号：『×2片』，和「每次 1 片」区分开，护士一眼看得懂总量与单次量 */
-    private String quantityText(Object quantity, Object unit)
-    {
-        if (quantity == null)
-        {
-            return "";
-        }
-        String qty = new java.math.BigDecimal(String.valueOf(quantity)).stripTrailingZeros().toPlainString();
-        return "×" + qty + text(unit);
-    }
-
-    /** 剂量统一读成「每次 1 片」；已经是「每次…」或不是剂量的自由文本（如「按 1:100 稀释」）原样保留 */
+    /** 剂量原样输出：医生写什么卡片就显示什么，不加「每次」前缀（一天两次时单次量并不固定） */
     private static String dosageText(String dosage)
     {
-        if (dosage == null || dosage.isEmpty())
-        {
-            return "";
-        }
-        if (dosage.contains("次") || dosage.contains("每日") || dosage.contains("/日"))
-        {
-            return dosage;
-        }
-        // 只有「1片 / 0.5ml / 半片」这种以量开头的才补「每次」前缀
-        if (!dosage.matches("^[0-9０-９.．/½⅓¼半一二三四五六七八九十].*"))
-        {
-            return dosage;
-        }
-        return "每次" + dosage;
+        return dosage == null ? "" : dosage.trim();
     }
 
     private String shortDate(Object date)
