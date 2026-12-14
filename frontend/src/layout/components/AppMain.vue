@@ -90,15 +90,16 @@ function addIframe() {
 @supports (-webkit-touch-callout: none) {
   @media screen and (max-width: 991px) {
     .fixed-header + .app-main {
-      padding-bottom: max(17px, calc(constant(safe-area-inset-bottom) + 10px));
-      padding-bottom: max(17px, calc(env(safe-area-inset-bottom) + 10px));
+      /* iOS Safari 底部工具条会盖住页面最下方，分页被挡住点不到，留足底部空白让它能滚上来 */
+      padding-bottom: max(90px, calc(constant(safe-area-inset-bottom) + 60px));
+      padding-bottom: max(90px, calc(env(safe-area-inset-bottom) + 60px));
       height: calc(100svh - 50px);
       height: calc(100dvh - 50px);
     }
 
     .hasTagsView .fixed-header + .app-main {
-      padding-bottom: max(17px, calc(constant(safe-area-inset-bottom) + 10px));
-      padding-bottom: max(17px, calc(env(safe-area-inset-bottom) + 10px));
+      padding-bottom: max(90px, calc(constant(safe-area-inset-bottom) + 60px));
+      padding-bottom: max(90px, calc(env(safe-area-inset-bottom) + 60px));
       height: calc(100svh - 84px);
       height: calc(100dvh - 84px);
     }
