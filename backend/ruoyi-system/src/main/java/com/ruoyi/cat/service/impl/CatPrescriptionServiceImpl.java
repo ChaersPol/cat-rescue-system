@@ -256,6 +256,11 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             {
                 throw new ServiceException("第 " + (i + 1) + " 行药品名称为空");
             }
+            // 剂量必填：卡片和用药打卡都靠它显示规格，空着等于只写了药名
+            if (item.getDosage() == null || item.getDosage().trim().isEmpty())
+            {
+                throw new ServiceException("药品「" + item.getDrugName() + "」请填写剂量（如 25mg/kg、0.5ml）");
+            }
             if (item.periodList().isEmpty())
             {
                 throw new ServiceException("药品「" + item.getDrugName() + "」请选择用药时间段（早/中/晚）");

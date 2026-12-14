@@ -39,6 +39,9 @@ public class CatCheckItem extends BaseEntity
     @Excel(name = "关联物资")
     private String materialName;
 
+    /** 关联物资的规格，选药时用它给剂量做默认值 */
+    private String materialSpec;
+
     /** 关联物资当前库存（非表字段，开单时提示剩多少） */
     private BigDecimal stock;
 
@@ -135,6 +138,16 @@ public class CatCheckItem extends BaseEntity
     public void setMaterialName(String materialName)
     {
         this.materialName = materialName;
+    }
+
+    public String getMaterialSpec()
+    {
+        return materialSpec;
+    }
+
+    public void setMaterialSpec(String materialSpec)
+    {
+        this.materialSpec = materialSpec;
     }
 
     public BigDecimal getStock()

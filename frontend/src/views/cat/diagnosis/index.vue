@@ -426,8 +426,9 @@
             <el-form-item label="药品">
                <span class="drug-plan-name">{{ drugPlanRow.itemName }}</span>
             </el-form-item>
-            <el-form-item label="剂量">
-               <el-input v-model="drugPlanRow.dosage" placeholder="如 1/2 片、0.5ml" maxlength="50" />
+            <el-form-item label="剂量" required>
+               <el-input v-model="drugPlanRow.dosage" placeholder="必填，如 25mg/kg、0.5ml" maxlength="50" />
+               <div v-if="drugPlanRow.materialSpec" class="plan-spec-hint">规格参考：{{ drugPlanRow.materialSpec }}</div>
             </el-form-item>
             <el-form-item label="给药方式">
                <el-select v-model="drugPlanRow.administration" style="width: 100%" placeholder="请选择">
@@ -790,6 +791,7 @@ function mergeCatalogIntoPicked() {
     p.stock = c.stock
     p.materialId = c.materialId
     p.materialName = c.materialName
+    p.materialSpec = c.materialSpec
     if (c.unit) p.unit = c.unit
   })
 }
@@ -834,6 +836,7 @@ function pickItem(row) {
     quantity: 1,
     usageNote: undefined,
     // 用药直接带默认给药方案，弹窗里就能看到「口服 · 早」，要改再点它
+    // 剂量必须由医生填每公斤用量，物资规格只在弹窗里做参考
     dosage: undefined,
     administration: isDrug ? DRUG_DEFAULT.administration : undefined,
     periods: isDrug ? DRUG_DEFAULT.periods() : undefined,
@@ -1353,6 +1356,11 @@ function submitForm() {
           proxy.$modal.msgWarning(`「${missing.map(d => d.itemName).join('、')}」还没设给药时段，请点「给药方案」设置`)
           return
         }
+        const noDosage = drugs.filter(d => !String(d.dosage || '').trim())
+        if (noDosage.length) {
+          proxy.$modal.msgWarning(`「${noDosage.map(d => d.itemName).join('、')}」没填剂量，请点「给药方案」补上`)
+          return
+        }
         if (!rxPlan.startDate) {
           proxy.$modal.msgWarning('请选择给药的开始日期')
           return
@@ -1474,7 +1482,7 @@ function todayStr() {
 const rxPlan = reactive({ startDate: todayStr(), days: 1 })
 const drugRows = computed(() => (form.value.items || []).filter(i => String(i.itemType) === '2'))
 const drugPlanOpen = ref(false)
-const drugPlanRow = reactive({ itemName: '', dosage: undefined, administration: '口服', periods: [], days: null, intervalMode: '1', intervalDays: 1 })
+const drugPlanRow = reactive({ itemName: '', dosage: undefined, materialSpec: '', administration: '口服', periods: [], days: null, intervalMode: '1', intervalDays: 1 })
 let drugPlanTarget = null
 
 // 「检查项目及用药」那一栏：有明细就列出药名，只有历史手写内容时原样显示那段文字
@@ -1496,6 +1504,8 @@ function openDrugPlan(row) {
   drugPlanTarget = row
   drugPlanRow.itemName = row.itemName
   drugPlanRow.dosage = row.dosage
+  // 只做参考展示：物资规格是包装规格，不能直接当给药剂量
+  drugPlanRow.materialSpec = row.materialSpec || ''
   drugPlanRow.administration = row.administration || DRUG_DEFAULT.administration
   drugPlanRow.periods = [...(row.periods || [])]
   drugPlanRow.days = row.days || null
@@ -1513,6 +1523,10 @@ function saveDrugPlan() {
   }
   if (!drugPlanRow.periods.length) {
     proxy.$modal.msgWarning('请至少选一个给药时段，否则助理那边没有打卡任务')
+    return
+  }
+  if (!String(drugPlanRow.dosage || '').trim()) {
+    proxy.$modal.msgWarning('请填写剂量（如 25mg/kg、0.5ml），信息卡和用药打卡要显示规格')
     return
   }
   const interval = drugPlanRow.intervalMode === 'custom'
@@ -1874,6 +1888,11 @@ getWardStats()
 .plan-days-hint {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+.plan-spec-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 18px;
 }
 .rx-plan-sep {
   font-size: 12px;
