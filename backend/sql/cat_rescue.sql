@@ -768,6 +768,7 @@ CREATE TABLE `cat_prescription_item` (
   `administration` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '口服' COMMENT '给药方式',
   `time_periods` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '时间段（逗号分隔：早,中,晚）',
   `days` int DEFAULT NULL COMMENT '本药连用天数（NULL=按处方天数）',
+  `interval_days` int DEFAULT '1' COMMENT '用药间隔天数（1=每天，2=每2天一次）',
   `usage_note` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '用法说明',
   `sort` int DEFAULT '0' COMMENT '排序',
   PRIMARY KEY (`item_id`),

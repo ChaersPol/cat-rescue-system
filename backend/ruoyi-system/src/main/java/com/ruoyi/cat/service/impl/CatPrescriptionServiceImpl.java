@@ -251,6 +251,13 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             {
                 throw new ServiceException("药品「" + item.getDrugName() + "」的连用天数需在 1~" + MAX_DAYS + " 天之间");
             }
+            // 间隔不填按每天处理：老数据和前端没传时行为不变
+            int interval = item.getIntervalDays() == null ? 1 : item.getIntervalDays();
+            if (interval < 1 || interval > MAX_DAYS)
+            {
+                throw new ServiceException("药品「" + item.getDrugName() + "」的用药间隔需在 1~" + MAX_DAYS + " 天之间");
+            }
+            item.setIntervalDays(interval);
             if (StringUtils.isEmpty(item.getAdministration()))
             {
                 item.setAdministration("口服");
@@ -300,7 +307,10 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             // 行上单独设了天数就按行的来（抗生素 5 天、营养支持 15 天，各排各的）；
             // 没设才沿用处方天数，保证老数据行为不变
             int days = item.getDays() != null && item.getDays() > 0 ? item.getDays() : rxDays;
-            for (int i = 0; i < days; i++)
+            // 每 N 天一次：从开始日期起每隔 N 天取一个用药日，用药日当天再按时段生成。
+            // 步长从 start 起算（不是从 from 起算），改处方重排时不会把间隔相位打乱
+            int interval = item.getIntervalDays() == null || item.getIntervalDays() < 1 ? 1 : item.getIntervalDays();
+            for (int i = 0; i < days; i += interval)
             {
                 LocalDate day = start.plusDays(i);
                 if (day.isBefore(from))
@@ -407,6 +417,11 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             if (StringUtils.isNotEmpty(item.getTimePeriods()))
             {
                 line.append(" [").append(item.getTimePeriods()).append("]");
+            }
+            // 隔几天用一次的药写出来，日志里才看得出「每2天1次改成每天」
+            if (item.getIntervalDays() != null && item.getIntervalDays() > 1)
+            {
+                line.append(" 每").append(item.getIntervalDays()).append("天1次");
             }
             // 单独设过天数的药写出来，日志里才看得出「头孢 15 天改成 5 天」
             if (item.getDays() != null)

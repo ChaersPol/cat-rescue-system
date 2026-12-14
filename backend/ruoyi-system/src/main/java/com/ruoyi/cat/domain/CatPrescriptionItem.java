@@ -33,6 +33,13 @@ public class CatPrescriptionItem
      * 而处方上的 days 只有一个值，所以天数需要能按行覆盖。
      */
     private Integer days;
+    /**
+     * 用药间隔天数：1 表示每天（默认），2 表示每 2 天一次。
+     * <p>
+     * 有些药不是逐天吃，而是隔几天用一次。间隔放在明细上，同一处方里
+     * 不同药可以有各自的间隔；用药日当天仍按 timePeriods 打卡。
+     */
+    private Integer intervalDays;
     /** 用法说明 */
     private String usageNote;
     /** 排序 */
@@ -125,6 +132,16 @@ public class CatPrescriptionItem
     public void setDays(Integer days)
     {
         this.days = days;
+    }
+
+    public Integer getIntervalDays()
+    {
+        return intervalDays;
+    }
+
+    public void setIntervalDays(Integer intervalDays)
+    {
+        this.intervalDays = intervalDays;
     }
 
     public String getUsageNote()
