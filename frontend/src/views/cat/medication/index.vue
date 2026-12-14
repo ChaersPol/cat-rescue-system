@@ -530,7 +530,8 @@ const data = reactive({
   rules: {
     catId: [{ required: true, message: '请选择猫咪', trigger: 'change' }],
     useDate: [{ required: true, message: '请选择用药日期', trigger: 'change' }],
-    drugName: [{ required: true, message: '请输入药品名称', trigger: 'blur' }]
+    drugName: [{ required: true, message: '请输入药品名称', trigger: 'blur' }],
+    dosage: [{ required: true, message: '请输入剂量，如 25mg/kg、0.5ml', trigger: 'blur' }]
   }
 })
 
@@ -785,6 +786,16 @@ function addPlanRow() {
 function submitPlan() {
   if (!planForm.details.length) {
     proxy.$modal.msgWarning('请至少保留一种药品')
+    return
+  }
+  const emptyDrug = planForm.details.find(d => !String(d.drugName || '').trim())
+  if (emptyDrug) {
+    proxy.$modal.msgWarning('请填写药品名称')
+    return
+  }
+  const noDosage = planForm.details.find(d => !String(d.dosage || '').trim())
+  if (noDosage) {
+    proxy.$modal.msgWarning(`「${noDosage.drugName}」请填写剂量，如 25mg/kg、0.5ml`)
     return
   }
   saveCatMedicationGroup({

@@ -102,6 +102,7 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         {
             throw new ServiceException("请选择用药开始日期");
         }
+        validateDrugAndDosage(medicationId);
         // 执行人由助理打卡时记录，医生开方案时允许留空
         medicationId.setExecutor(staffService.validateOptional("用药执行人",
                 ICatStaffService.SCOPE_ALL, medicationId.getExecutor()));
@@ -114,6 +115,19 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                     medicationId.getUseDate(), "用药", medicationId.getDrugName());
         }
         return rows;
+    }
+
+    /** 药品和剂量都是台账的基本信息，缺一项这条记录就说不清吃了什么 */
+    private void validateDrugAndDosage(CatMedication medication)
+    {
+        if (medication.getDrugName() == null || medication.getDrugName().trim().isEmpty())
+        {
+            throw new ServiceException("请输入药品名称");
+        }
+        if (medication.getDosage() == null || medication.getDosage().trim().isEmpty())
+        {
+            throw new ServiceException("药品「" + medication.getDrugName().trim() + "」请填写剂量（如 25mg/kg、0.5ml）");
+        }
     }
 
     /**
@@ -160,6 +174,7 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         {
             throw new ServiceException("用药记录不存在或已删除，请刷新后重试");
         }
+        validateDrugAndDosage(medicationId);
         // 已经整组完成打卡的那一天属于历史，不能跟着改
         if (EXEC_DONE.equals(medicationIdMapper.selectExecStatus(old.getCatId(), old.getUseDate(), old.getTimePeriod())))
         {
@@ -207,6 +222,10 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         if (medication.getDrugName() == null || medication.getDrugName().isEmpty())
         {
             throw new ServiceException("请输入药品名称");
+        }
+        if (medication.getDosage() == null || medication.getDosage().trim().isEmpty())
+        {
+            throw new ServiceException("药品「" + medication.getDrugName().trim() + "」请填写剂量（如 25mg/kg、0.5ml）");
         }
         medication.setExecutor(staffService.validateOptional("用药执行人",
                 ICatStaffService.SCOPE_ALL, medication.getExecutor()));
@@ -429,6 +448,10 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             if (StringUtils.isEmpty(detail.getDrugName()))
             {
                 throw new ServiceException("药品名称不能为空");
+            }
+            if (detail.getDosage() == null || detail.getDosage().trim().isEmpty())
+            {
+                throw new ServiceException("药品「" + detail.getDrugName().trim() + "」请填写剂量（如 25mg/kg、0.5ml）");
             }
             if (detail.getMedicationId() != null)
             {
