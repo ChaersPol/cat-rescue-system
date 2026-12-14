@@ -104,15 +104,15 @@
               <tr>
                 <td colspan="4" class="card-loc">{{ locText(c) }}</td>
               </tr>
-              <!-- 姓名 / 性别 / 绝育 / 体重（体重纵向跨两行） -->
+              <!-- 姓名 / 性别 / 绝育 / 体重，同一行对齐（体重值不再单独换行下沉） -->
               <tr>
                 <td class="cell mid"><span class="lb">姓名：</span><span class="val">{{ c.catName }}</span></td>
                 <td class="cell mid"><span class="lb">性别：</span><span class="val">{{ sexLabel(c.sex) }}</span></td>
                 <td class="cell mid"><span class="lb">绝育：</span><span class="val">{{ neuteredLabel(c.neutered) }}</span></td>
-                <td rowspan="2" class="cell mid"><span class="lb">体重（KG）：</span><span class="val block">{{ weightVal(c.weight) }}</span></td>
+                <td class="cell mid"><span class="lb">体重（KG）：</span><span class="val">{{ weightVal(c.weight) }}</span></td>
               </tr>
               <tr>
-                <td colspan="3" class="cell mid"><span class="lb">疫苗：</span><span class="val">{{ c.vaccineText }}</span></td>
+                <td colspan="4" class="cell mid"><span class="lb">疫苗：</span><span class="val">{{ c.vaccineText }}</span></td>
               </tr>
               <tr>
                 <td colspan="6" class="cell"><span class="lb">入住医院及日期：</span><span class="val">{{ c.hospitalText }}</span></td>
@@ -767,10 +767,10 @@ onMasterDataChanged(MASTER_KIND.BASE, () => {
   background: #fff;
 }
 .col-photo { width: 30mm; }
-.col-name { width: 50mm; }
+.col-name { width: 44mm; }
 .col-sex { width: 24mm; }
-.col-neut { width: 28mm; }
-.col-weight { width: 32mm; }
+.col-neut { width: 30mm; }
+.col-weight { width: 36mm; }
 .col-qr { width: 26mm; }
 
 .card-tb td {
@@ -825,7 +825,6 @@ onMasterDataChanged(MASTER_KIND.BASE, () => {
 .cell.tall { height: 26mm; }
 .lb { color: #000; font-size: 10pt; }
 .val { color: #000; }
-.val.block { display: block; margin-top: 1.5mm; font-size: 13pt; }
 .val.pre { white-space: pre-wrap; }
 
 .qr-cell {
