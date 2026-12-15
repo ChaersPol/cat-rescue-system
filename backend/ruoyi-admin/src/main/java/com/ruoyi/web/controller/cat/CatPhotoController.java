@@ -85,7 +85,7 @@ public class CatPhotoController extends BaseController
     }
 
     /**
-     * 信息卡视图：一只猫一张卡，封面取该猫最新照片
+     * 相册视图：一只猫一张卡，封面取该猫最新一张真实照片（信息卡只在「信息卡」筛选/视图里出现）
      */
     @PreAuthorize("@ss.hasPermi('cat:photo:list')")
     @GetMapping("/catCards")

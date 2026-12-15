@@ -190,9 +190,9 @@ public class CatMedicationCourseService
     /**
      * 打卡列表用：把一组的药补上「剂量 + 疗程天数 + 第几天」。
      * <p>
-     * 每味药的结果写回明细（courseDays / courseText），同时汇总成一行文案：
-     * drugPlans 如「氟康唑 5mg/kg（共7天）、甲硝唑 10mg/kg（共5天）」；
-     * courseText 只有所有药疗程一致时才给（第2天/共7天），否则为空，让展开明细按药看。
+     * 每味药的结果写回明细（courseDays / courseText），同时拼成多行文案（一行一味药）：
+     * drugPlans 如「氟康唑 5mg/kg（共7天）· 第2天\n甲硝唑 10mg/kg（共5天）· 第2天」；
+     * 各药按自己的处方起始日算进度，所以不同天开的药互不影响。
      */
     public CourseSummary summarize(List<CatMedication> details)
     {
@@ -202,6 +202,8 @@ public class CatMedicationCourseService
             return summary;
         }
         Map<Long, CatPrescription> rxCache = new HashMap<>();
+        // 同药续方的处方链，按「药名|间隔」缓存，一组里同一味药只查一次库
+        Map<String, List<Map<String, Object>>> chainCache = new HashMap<>();
         List<String> plans = new ArrayList<>();
         Set<String> progresses = new LinkedHashSet<>();
         for (CatMedication detail : details)
@@ -216,6 +218,8 @@ public class CatMedicationCourseService
             {
                 plan.append(' ').append(detail.getDosage().trim());
             }
+            // 最后一天 / 倒数前一天单独标出来，前端用红字提醒该复诊或续药
+            boolean endingSoon = false;
             if (detail.getPrescriptionId() != null)
             {
                 CatPrescription rx = rxCache.computeIfAbsent(detail.getPrescriptionId(),
@@ -226,47 +230,226 @@ public class CatMedicationCourseService
                     int interval = itemInterval(rx, drug);
                     if (days != null && days > 0)
                     {
-                        plan.append("（共").append(days).append("天）");
-                        String progress = progressText(rx.getStartDate(), detail.getUseDate(), days, interval);
+                        // 长期吃的药会续方：把同药、同间隔、日期首尾相接的处方串成一条链，
+                        // 天数累加，第31天显示「第31天/共60天」；换药/断药/改间隔自然断开
+                        List<Map<String, Object>> chain = chainCache.computeIfAbsent(drug + "|" + interval,
+                                k -> loadDrugChain(rx.getCatId(), drug));
+                        CourseSpan span = buildSpan(chain, rx.getPrescriptionId(), rx.getStartDate(), days, interval);
+                        int totalDays = span.totalDays > 0 ? span.totalDays : days;
+                        plan.append("（共").append(totalDays).append("天）");
+                        CourseProgress progress = courseProgress(span, totalDays, interval, detail.getUseDate());
                         if (progress != null)
                         {
-                            detail.setCourseDays(days);
-                            detail.setCourseText(progress);
-                            progresses.add(progress);
+                            detail.setCourseDays(totalDays);
+                            detail.setCourseText(progress.text);
+                            progresses.add(progress.text);
+                            // 每味药各算各的疗程和进度：同一张处方里各药起始日/天数可能不同，
+                            // 拼在药名后面如「泼尼松龙片（共7天）· 第2天」，前端一行一味药
+                            plan.append(" · ").append(progress.text.split("/")[0]);
+                            endingSoon = progress.endingSoon;
                         }
                     }
                 }
             }
+            Map<String, Object> planLine = new java.util.LinkedHashMap<>();
+            planLine.put("text", plan.toString());
+            planLine.put("urgent", endingSoon);
+            summary.getPlanLines().add(planLine);
             plans.add(plan.toString());
         }
-        summary.setPlansText(String.join("、", plans));
+        summary.setPlansText(String.join("\n", plans));
         summary.setCourseText(progresses.size() == 1 ? progresses.iterator().next() : null);
         return summary;
     }
 
-    /** 第几天/第几次：每天用药按天，间隔用药按实际给药次数，避免「第2天」却没药的歧义 */
-    private String progressText(Date startDate, Date useDate, int days, int interval)
+    /** 一处连续用药：段起点 + 累计天数/次数 + 进入当前处方前已用掉的次数 */
+    private static class CourseSpan
     {
-        if (startDate == null || useDate == null)
+        Date startDate;
+        int totalDays;
+        int totalDoses;
+        int dosesBefore;
+    }
+
+    /** 「第X天/共N天」及其是否已到最后一两天 */
+    private static class CourseProgress
+    {
+        String text;
+        boolean endingSoon;
+    }
+
+    /** 取这只猫这个药的处方链；查询失败只影响展示，退化成单张处方，不阻断打卡 */
+    private List<Map<String, Object>> loadDrugChain(Long catId, String drug)
+    {
+        if (catId == null)
+        {
+            return new ArrayList<>();
+        }
+        try
+        {
+            List<Map<String, Object>> chain = prescriptionMapper.selectDrugCourseList(catId, drug);
+            return chain == null ? new ArrayList<>() : chain;
+        }
+        catch (Exception e)
+        {
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 找出当前处方所在的连续用药段：
+     * 上一张处方的最后用药日 + 1 天就是下一张处方的开始日，才算「接着吃」，且间隔必须一致。
+     * 断药、换药、改间隔都会另起一段，新段从第 1 天开始。
+     */
+    private CourseSpan buildSpan(List<Map<String, Object>> chain, Long currentId, Date currentStart,
+                                 int currentDays, int interval)
+    {
+        CourseSpan span = new CourseSpan();
+        span.startDate = currentStart;
+        span.totalDays = currentDays;
+        span.totalDoses = doses(currentDays, interval);
+        span.dosesBefore = 0;
+        if (chain == null || chain.isEmpty())
+        {
+            return span;
+        }
+        List<ChainRow> rows = new ArrayList<>();
+        for (Map<String, Object> item : chain)
+        {
+            ChainRow row = ChainRow.of(item);
+            if (row != null)
+            {
+                rows.add(row);
+            }
+        }
+        int index = -1;
+        for (int i = 0; i < rows.size(); i++)
+        {
+            if (currentId != null && currentId.equals(rows.get(i).prescriptionId))
+            {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0)
+        {
+            return span;
+        }
+        int left = index;
+        while (left > 0)
+        {
+            ChainRow prev = rows.get(left - 1);
+            ChainRow cur = rows.get(left);
+            if (prev.intervalDays != interval || !prev.end().plusDays(1).equals(cur.start))
+            {
+                break;
+            }
+            left--;
+        }
+        int right = index;
+        while (right < rows.size() - 1)
+        {
+            ChainRow next = rows.get(right + 1);
+            ChainRow cur = rows.get(right);
+            if (next.intervalDays != interval || !cur.end().plusDays(1).equals(next.start))
+            {
+                break;
+            }
+            right++;
+        }
+        int totalDays = 0;
+        int totalDoses = 0;
+        int dosesBefore = 0;
+        for (int i = left; i <= right; i++)
+        {
+            ChainRow row = rows.get(i);
+            int rowDoses = doses(row.days, interval);
+            totalDays += row.days;
+            totalDoses += rowDoses;
+            if (i < index)
+            {
+                dosesBefore += rowDoses;
+            }
+        }
+        span.startDate = toDate(rows.get(left).start);
+        span.totalDays = totalDays;
+        span.totalDoses = totalDoses;
+        span.dosesBefore = dosesBefore;
+        return span;
+    }
+
+    /** 第几天/第几次：每天用药按天累计，间隔用药按实际给药次数累计 */
+    private CourseProgress courseProgress(CourseSpan span, int totalDays, int interval, Date useDate)
+    {
+        if (span.startDate == null || useDate == null)
         {
             return null;
         }
-        int dayIndex = (int) ChronoUnit.DAYS.between(toLocalDate(startDate), toLocalDate(useDate)) + 1;
+        int dayIndex = (int) ChronoUnit.DAYS.between(toLocalDate(span.startDate), toLocalDate(useDate)) + 1;
         if (dayIndex < 1)
         {
             return null;
         }
-        if (interval <= 1)
-        {
-            return "第" + dayIndex + "天/共" + days + "天";
-        }
-        int total = (days - 1) / interval + 1;
-        int index = (dayIndex - 1) / interval + 1;
-        if (index > total)
+        int totalUnits = interval <= 1 ? totalDays : Math.max(span.totalDoses, 1);
+        int currentUnit = interval <= 1 ? dayIndex : span.dosesBefore + (dayIndex - 1) / interval + 1;
+        if (currentUnit > totalUnits)
         {
             return null;
         }
-        return "第" + index + "次/共" + total + "次";
+        CourseProgress progress = new CourseProgress();
+        progress.text = interval <= 1
+                ? "第" + currentUnit + "天/共" + totalUnits + "天"
+                : "第" + currentUnit + "次/共" + totalUnits + "次";
+        progress.endingSoon = totalUnits - currentUnit <= 1;
+        return progress;
+    }
+
+    private int doses(int days, int interval)
+    {
+        return (days - 1) / interval + 1;
+    }
+
+    /** 处方链里的一行：处方、起始日、该药天数、间隔 */
+    private static class ChainRow
+    {
+        Long prescriptionId;
+        LocalDate start;
+        int days;
+        int intervalDays;
+
+        static ChainRow of(Map<String, Object> map)
+        {
+            Object id = map.get("prescriptionId");
+            Object start = map.get("startDate");
+            Object days = map.get("days");
+            Object interval = map.get("intervalDays");
+            if (id == null || !(start instanceof Date) || !(days instanceof Number))
+            {
+                return null;
+            }
+            ChainRow row = new ChainRow();
+            row.prescriptionId = ((Number) id).longValue();
+            row.start = toLocalDateStatic((Date) start);
+            row.days = ((Number) days).intValue();
+            row.intervalDays = interval instanceof Number && ((Number) interval).intValue() > 0
+                    ? ((Number) interval).intValue() : 1;
+            return row.start == null || row.days <= 0 ? null : row;
+        }
+
+        LocalDate end()
+        {
+            return start.plusDays((long) (days - 1) / intervalDays * intervalDays);
+        }
+    }
+
+    /** java.sql.Date 直接调 toInstant() 会抛异常，必须先判子类 */
+    private static LocalDate toLocalDateStatic(Date date)
+    {
+        if (date instanceof java.sql.Date)
+        {
+            return ((java.sql.Date) date).toLocalDate();
+        }
+        return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 
     private Integer itemDays(CatPrescription rx, String drug)
@@ -312,6 +495,13 @@ public class CatMedicationCourseService
     {
         private String plansText;
         private String courseText;
+        /** 按药拆开的行：{text, urgent}，urgent=true 表示最后一天或倒数前一天 */
+        private List<Map<String, Object>> planLines = new ArrayList<>();
+
+        public List<Map<String, Object>> getPlanLines()
+        {
+            return planLines;
+        }
 
         public String getPlansText()
         {

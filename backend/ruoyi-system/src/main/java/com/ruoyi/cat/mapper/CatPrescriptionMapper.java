@@ -29,6 +29,13 @@ public interface CatPrescriptionMapper
     List<CatPrescriptionItem> selectItemsByPrescriptionId(Long prescriptionId);
 
     /**
+     * 同一只猫、同一个药名的所有进行中处方（按起始日排序）
+     * <p>长期吃的药会反复续方，用药进度要跨处方接着数，所以要先把这个药的处方链取出来。
+     */
+    List<java.util.Map<String, Object>> selectDrugCourseList(@Param("catId") Long catId,
+                                                            @Param("drugName") String drugName);
+
+    /**
      * 进行中的处方（定时任务兜底判断疗程是否在昨天结束用）
      */
     List<CatPrescription> selectActiveForCourseReminder(@Param("date") java.util.Date date);

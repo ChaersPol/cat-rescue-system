@@ -218,7 +218,7 @@
       </el-table-column>
     </el-table>
 
-    <pagination v-show="total > 0" :total="total" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
+    <pagination v-show="total > 0" :total="total" :page-sizes="[10, 25, 50, 100]" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
 
     <!-- 上传/编辑弹窗 -->
     <el-dialog :title="title" v-model="open" width="580px" append-to-body>
@@ -413,7 +413,7 @@ const data = reactive({
   form: {},
   queryParams: {
     pageNum: 1,
-    pageSize: 24,
+    pageSize: 25,
     catId: undefined,
     folder: undefined,
     fileType: undefined,

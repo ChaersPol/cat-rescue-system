@@ -84,6 +84,8 @@
          <el-table-column label="猫咪名字" align="center" prop="catName" min-width="82" :show-overflow-tooltip="true">
             <template #default="scope">
                {{ scope.row.catName }}
+               <el-tag v-if="scope.row.duplicateName" size="small" type="danger" effect="plain" style="margin-left: 4px"
+                  title="还有同名档案，开处方选猫时注意别选错">同名</el-tag>
                <el-tag v-if="scope.row.archived === '1'" size="small" type="warning" effect="plain" style="margin-left: 4px">归档</el-tag>
             </template>
          </el-table-column>
@@ -352,7 +354,7 @@
 </template>
 
 <script setup name="CatProfile">
-import { listCatProfile, getCatProfile, delCatProfile, addCatProfile, updateCatProfile, regenerateCatQrCode, regenerateAllCatQrCode, archiveCatProfile, unarchiveCatProfile, listHospitalOptions, listWardStats } from "@/api/cat/profile"
+import { listCatProfile, getCatProfile, delCatProfile, addCatProfile, updateCatProfile, regenerateCatQrCode, regenerateAllCatQrCode, archiveCatProfile, unarchiveCatProfile, listHospitalOptions, listWardStats, listCatNameDuplicates } from "@/api/cat/profile"
 import { getDeleteImpact } from "@/api/cat/deleteImpact"
 import { deleteWithImpact } from "@/utils/deleteConfirm"
 import { listCatBase } from "@/api/cat/base"
@@ -708,7 +710,40 @@ function getList() {
     list.value = response.rows
     total.value = response.total
     loading.value = false
+    saveListState()
   })
+}
+
+// 从档案详情「返回列表」时不丢筛选：条件、页码和当前列表都存在 sessionStorage，
+// 只有点搜索 / 重置 / 改筛选条件时才覆盖（getList 成功后统一写一次）
+const LIST_STATE_KEY = 'cat-profile-list-state'
+
+function saveListState() {
+  try {
+    sessionStorage.setItem(LIST_STATE_KEY, JSON.stringify({
+      queryParams: queryParams.value,
+      list: list.value,
+      total: total.value
+    }))
+  } catch (e) {
+    // 隐私模式等写不进去就退化成普通刷新，不影响使用
+  }
+}
+
+function restoreListState() {
+  try {
+    const raw = sessionStorage.getItem(LIST_STATE_KEY)
+    if (!raw) return false
+    const state = JSON.parse(raw)
+    if (!state || !Array.isArray(state.list)) return false
+    Object.assign(queryParams.value, state.queryParams || {})
+    list.value = state.list
+    total.value = state.total || 0
+    loading.value = false
+    return true
+  } catch (e) {
+    return false
+  }
 }
 
 function cancel() {
@@ -891,37 +926,67 @@ function submitForm() {
       }
       // 体重统一成「数字+kg」再提交，但不动 form 本身，免得输入框里变成「3.5kg kg」
       const payload = { ...form.value, weight: weightToStore(form.value.weight) }
-      if (form.value.catId != undefined) {
-        // 换过病房：笼子上的旧卡位置就不对了，保存后提醒重打
-        const movedWard = wardChanged.value
-        updateCatProfile(payload).then(response => {
-          proxy.$modal.msgSuccess("修改成功")
-          draft.pause()
-          open.value = false
-          // 猫咪名称/编号变了，其它页面的 <cat-select> 与列表翻译立即刷新
-          invalidateMasterData(MASTER_KIND.CAT)
-          getList()
-          // 病房数量可能因为这次改动变化
-          getWardStats()
-          if (movedWard) {
-            askPrintCard(form.value.catId, '病房已更新。笼子上的旧卡位置不对了，是否现在重打一张？')
-          }
-        })
-      } else {
-        addCatProfile(payload).then(response => {
-          proxy.$modal.msgSuccess("新增成功")
-          draft.clear()
-          draft.pause()
-          open.value = false
-          invalidateMasterData(MASTER_KIND.CAT)
-          getList()
-          getWardStats()
-          // 建档后下一步就是把卡挂到笼子上，这里直接问要不要打
-          askPrintCard(response.data)
-        })
-      }
+      // 同名/同别名先提醒一次，确认不是同一只猫再保存
+      confirmNameConflict(payload).then(ok => {
+        if (!ok) return
+        if (form.value.catId != undefined) {
+          // 换过病房：笼子上的旧卡位置就不对了，保存后提醒重打
+          const movedWard = wardChanged.value
+          updateCatProfile(payload).then(response => {
+            proxy.$modal.msgSuccess("修改成功")
+            draft.pause()
+            open.value = false
+            // 猫咪名称/编号变了，其它页面的 <cat-select> 与列表翻译立即刷新
+            invalidateMasterData(MASTER_KIND.CAT)
+            getList()
+            // 病房数量可能因为这次改动变化
+            getWardStats()
+            if (movedWard) {
+              askPrintCard(form.value.catId, '病房已更新。笼子上的旧卡位置不对了，是否现在重打一张？')
+            }
+          })
+        } else {
+          addCatProfile(payload).then(response => {
+            proxy.$modal.msgSuccess("新增成功")
+            draft.clear()
+            draft.pause()
+            open.value = false
+            invalidateMasterData(MASTER_KIND.CAT)
+            getList()
+            getWardStats()
+            // 建档后下一步就是把卡挂到笼子上，这里直接问要不要打
+            askPrintCard(response.data)
+          })
+        }
+      })
     }
   })
+}
+
+/**
+ * 建档查重：同名或同别名的已有档案先列出来让用户确认，避免同一只猫重复建档。
+ * 救助站确实会有重名的猫，所以只提醒、不禁止，确认后照常保存。
+ */
+function confirmNameConflict(payload) {
+  return listCatNameDuplicates({
+    catName: payload.catName,
+    alias: payload.alias,
+    excludeCatId: payload.catId
+  }).then(res => {
+    const list = res.data || []
+    if (!list.length) {
+      return true
+    }
+    const entries = list.slice(0, 8).map(c => {
+      const status = (cat_status.value || []).find(d => String(d.value) === String(c.status))
+      const extra = [wardName(c.wardId), status ? status.label : ''].filter(Boolean).join(' ')
+      return `${c.catName}（${c.archiveNo}）${extra ? ' ' + extra : ''}`
+    })
+    const more = list.length > 8 ? ` 等共 ${list.length} 只` : ''
+    return proxy.$modal.confirm(`已有同名或同别名的档案：${entries.join('；')}${more}。请确认这是另一只猫，继续保存吗？`)
+      .then(() => true)
+      .catch(() => false)
+  }).catch(() => true)
 }
 
 /**
@@ -1032,7 +1097,12 @@ watch(() => route.query, () => {
    getList()
 })
 
-getList()
+// 带筛选参数进来（看板跳转等）按参数查；否则恢复上次的筛选条件和列表，
+// 这样从档案详情返回时看到的还是刚才那一页筛选结果
+const hasRouteQuery = Object.keys(route.query || {}).length > 0
+if (hasRouteQuery || !restoreListState()) {
+   getList()
+}
 getBaseList()
 getTagList()
 getWardList()

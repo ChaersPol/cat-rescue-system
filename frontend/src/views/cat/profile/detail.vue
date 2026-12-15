@@ -537,6 +537,8 @@ const profile = ref({})
 const qrTick = ref(0)
 const tagNames = ref([])
 const photos = ref([])
+// 信息卡留档：独立于相册，只有这里和相册页的「信息卡」视图能看到
+const cardPhotos = ref([])
 const flows = ref([])
 const timeline = ref([])
 // 疫苗第几针 / 驱虫第几次的时间点
@@ -628,16 +630,10 @@ const imagePreviewList = computed(() =>
 )
 
 /**
- * 信息卡留档：相册里 folder =「信息卡」的照片，按上传时间倒序。
+ * 信息卡留档：后端单独返回，按上传时间倒序。
  * 卡片是实物证据（手写改药、出院回收），所以这里允许重复上传，一张卡一条记录，
  * 备注里写清楚"哪次回收 / 手写改了什么"。
  */
-const cardPhotos = computed(() =>
-  photos.value
-    .filter(p => p.folder === '信息卡' && p.fileType !== '2')
-    .slice()
-    .sort((a, b) => String(b.createTime || '').localeCompare(String(a.createTime || '')))
-)
 const cardPreviewList = computed(() => cardPhotos.value.map(p => resolveUrl(p.fileUrl)))
 
 const locationText = computed(() => {
@@ -721,6 +717,7 @@ function getData() {
     profile.value = d.profile || {}
     tagNames.value = d.tagNames || []
     photos.value = d.photos || []
+    cardPhotos.value = d.cardPhotos || []
     flows.value = d.flows || []
     timeline.value = d.timeline || []
     avatarUrl.value = d.avatar || ''

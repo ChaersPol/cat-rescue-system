@@ -20,6 +20,11 @@ public interface CatProfileMapper
 
     public List<CatProfile> selectCatProfileList(CatProfile catProfile);
 
+    /** 建档查重：正式名字或别名相同（可排除自己），返回给前端二次确认 */
+    public List<CatProfile> selectNameDuplicates(@Param("catName") String catName,
+                                                 @Param("alias") String alias,
+                                                 @Param("excludeCatId") Long excludeCatId);
+
     public int insertCatProfile(CatProfile catProfile);
 
     public int updateCatProfile(CatProfile catProfile);

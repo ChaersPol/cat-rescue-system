@@ -3,7 +3,11 @@ package com.ruoyi.cat.service.impl;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.cat.domain.CatDeworm;
@@ -99,10 +103,17 @@ public class CatReminderGenerateService
      */
     private String resolveTargetUser(String configKey)
     {
+        List<String> users = resolvePostUsers(configKey);
+        return users.isEmpty() ? null : String.join(",", users);
+    }
+
+    /** 岗位对应的启用用户；配置为空或岗位下没人时返回空列表 */
+    private List<String> resolvePostUsers(String configKey)
+    {
         String posts = cfgStr(configKey, "");
         if (posts.isEmpty())
         {
-            return null;
+            return new ArrayList<>();
         }
         List<String> postNames = new ArrayList<>();
         for (String p : posts.split(","))
@@ -115,14 +126,38 @@ public class CatReminderGenerateService
         }
         if (postNames.isEmpty())
         {
-            return null;
+            return new ArrayList<>();
         }
         List<String> users = catReminderMapper.selectUserNamesByPostNames(postNames);
-        if (users == null || users.isEmpty())
+        return users == null ? new ArrayList<>() : users;
+    }
+
+    /**
+     * 按猫分发的提醒收件人：该猫所在病房在「病房授权」里配置的人 + 对应岗位医生。
+     * <p>
+     * 病房没配授权人、或猫还没分配病房时，退回只发岗位医生；
+     * 两边都取不到才返回 null（全员可见），避免提醒直接丢掉。
+     */
+    private String resolveCatTarget(Long catId, List<String> postUsers, Map<Long, List<String>> wardCache)
+    {
+        Set<String> names = new LinkedHashSet<>();
+        if (catId != null)
         {
-            return null;
+            CatProfile cat = catProfileMapper.selectCatProfileById(catId);
+            Long wardId = cat == null ? null : cat.getWardId();
+            if (wardId != null)
+            {
+                names.addAll(wardCache.computeIfAbsent(wardId, id -> {
+                    List<String> users = catReminderMapper.selectWardAssistantNames(id);
+                    return users == null ? new ArrayList<>() : users;
+                }));
+            }
         }
-        return String.join(",", users);
+        if (postUsers != null)
+        {
+            names.addAll(postUsers);
+        }
+        return names.isEmpty() ? null : String.join(",", names);
     }
 
     /**
@@ -209,7 +244,9 @@ public class CatReminderGenerateService
         Date earliest = c.getTime();
 
         List<CatVaccine> vaccines = catVaccineMapper.selectCatVaccineList(new CatVaccine());
-        String target = resolveTargetUser(KEY_POST_VACCINE);
+        // 疫苗提醒按猫所在病房分发：病房授权的人 + 岗位医生
+        List<String> postUsers = resolvePostUsers(KEY_POST_VACCINE);
+        Map<Long, List<String>> wardCache = new HashMap<>();
         for (CatVaccine v : vaccines)
         {
             if (v.getNextDate() == null || v.getNextDate().before(earliest) || v.getNextDate().after(deadline))
@@ -225,7 +262,7 @@ public class CatReminderGenerateService
             reminder.setContent("猫咪「" + catName(v.getCatId()) + "」疫苗到期：" + nvl(v.getVaccineType()));
             reminder.setRemindDate(v.getNextDate());
             reminder.setStatus("0");
-            reminder.setTargetUser(target);
+            reminder.setTargetUser(resolveCatTarget(v.getCatId(), postUsers, wardCache));
             if (insertIfAbsent(reminder))
             {
                 count++;
@@ -250,7 +287,9 @@ public class CatReminderGenerateService
         Date earliest = c.getTime();
 
         List<CatDeworm> deworms = catDewormMapper.selectCatDewormList(new CatDeworm());
-        String target = resolveTargetUser(KEY_POST_DEWORM);
+        // 驱虫提醒和疫苗一样，按猫所在病房分发
+        List<String> postUsers = resolvePostUsers(KEY_POST_DEWORM);
+        Map<Long, List<String>> wardCache = new HashMap<>();
         for (CatDeworm d : deworms)
         {
             if (d.getNextDate() == null || d.getNextDate().before(earliest) || d.getNextDate().after(deadline))
@@ -266,7 +305,7 @@ public class CatReminderGenerateService
             reminder.setContent("猫咪「" + catName(d.getCatId()) + "」驱虫到期：" + nvl(d.getDewormType()));
             reminder.setRemindDate(d.getNextDate());
             reminder.setStatus("0");
-            reminder.setTargetUser(target);
+            reminder.setTargetUser(resolveCatTarget(d.getCatId(), postUsers, wardCache));
             if (insertIfAbsent(reminder))
             {
                 count++;

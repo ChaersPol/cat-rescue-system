@@ -75,6 +75,7 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                     group.getTimePeriod() == null ? "" : group.getTimePeriod());
             CatMedicationCourseService.CourseSummary summary = courseService.summarize(details);
             group.setDrugPlans(summary.getPlansText());
+            group.setDrugPlanLines(summary.getPlanLines());
             group.setCourseText(summary.getCourseText());
         }
         return list;

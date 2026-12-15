@@ -115,6 +115,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by prescription_id
     </select>
 
+    <!-- 同一只猫、同一个药名的进行中处方：长期药续方后要按处方链累计疗程 -->
+    <select id="selectDrugCourseList" resultType="java.util.LinkedHashMap">
+        select p.prescription_id as prescriptionId, p.start_date as startDate,
+               pi.days as days, pi.interval_days as intervalDays
+          from cat_prescription p
+          join cat_prescription_item pi on pi.prescription_id = p.prescription_id
+         where p.cat_id = #{catId}
+           and p.del_flag = '0'
+           and p.status = '0'
+           and pi.drug_name = #{drugName}
+         order by p.start_date, p.prescription_id
+    </select>
+
     <insert id="batchInsertItems">
         insert into cat_prescription_item
             (prescription_id, drug_name, dosage, administration, time_periods, days, interval_days, usage_note, sort)

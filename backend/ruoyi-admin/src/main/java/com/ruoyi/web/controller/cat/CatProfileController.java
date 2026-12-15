@@ -106,6 +106,21 @@ public class CatProfileController extends BaseController
     private com.ruoyi.cat.service.impl.CatImmunizationSummaryService immunizationSummaryService;
 
     /**
+     * 建档查重：名字或别名已经有档案时返回，前端二次确认，避免同一只猫被重复建档
+     * （救助站常有同名猫，所以只提醒不禁止）
+     */
+    @PreAuthorize("@ss.hasPermi('cat:profile:list')")
+    @GetMapping("/duplicates")
+    public AjaxResult duplicates(String catName, String alias, Long excludeCatId)
+    {
+        if (StringUtils.isEmpty(catName) && StringUtils.isEmpty(alias))
+        {
+            return success(new ArrayList<>());
+        }
+        return success(catProfileMapper.selectNameDuplicates(catName, alias, excludeCatId));
+    }
+
+    /**
      * 单猫完整档案（档案详情页用）
      * <p>
      * 一次性返回基础信息、标签、相册、流转轨迹，以及按时间倒序合并的
@@ -127,12 +142,18 @@ public class CatProfileController extends BaseController
         result.put("tagNames", catProfileMapper.selectTagNamesByCatId(catId));
         result.put("tagIds", catProfileMapper.selectTagIdsByCatId(catId));
 
-        // 相册（按拍摄时间倒序，第一张即最新照片，用作头像 / 信息卡封面）
+        // 相册只返回猫咪真实照片（按拍摄时间倒序），信息卡不混进相册，避免找猫时封面全是纸卡
         CatPhoto photoQuery = new CatPhoto();
         photoQuery.setCatId(catId);
         List<CatPhoto> photos = catPhotoMapper.selectCatPhotoList(photoQuery);
         result.put("photos", photos);
         result.put("avatar", pickCoverUrl(photos));
+
+        // 信息卡留档单独返回，只在详情页右侧「信息卡留档」区和相册页「信息卡」视图展示
+        CatPhoto cardQuery = new CatPhoto();
+        cardQuery.setCatId(catId);
+        cardQuery.setFolder("信息卡");
+        result.put("cardPhotos", catPhotoMapper.selectCatPhotoList(cardQuery));
 
         // 流转轨迹（按时间正序，界面与「按阶段看病历」都依赖这个顺序）
         CatFlow flowQuery = new CatFlow();

@@ -115,6 +115,8 @@ public class CatProfile extends BaseEntity
     /** 是否归档（0未归档 1已归档） */
     @Excel(name = "是否归档", dictType = "cat_yes_no")
     private String archived;
+    /** 是否有同名的其他档案（非表字段，列表里给个标记，提醒可能重复建档） */
+    private Boolean duplicateName;
     /** 建档人昵称（非表字段，展示用；create_by 存的是登录名） */
     private String creatorName;
     /** 标签id数组（非表字段） */
@@ -416,6 +418,14 @@ public class CatProfile extends BaseEntity
     public void setArchived(String archived)
     {
         this.archived = archived;
+    }
+    public Boolean getDuplicateName()
+    {
+        return duplicateName;
+    }
+    public void setDuplicateName(Boolean duplicateName)
+    {
+        this.duplicateName = duplicateName;
     }
     public String getCreatorName()
     {

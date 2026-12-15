@@ -48,6 +48,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <where>
             <if test="catId != null">AND ph.cat_id = #{catId}</if>
             <if test="folder != null and folder != ''">AND ph.folder = #{folder}</if>
+            <!-- 信息卡是拍下来的纸质卡片，不是猫的照片：默认不出现在相册里，
+                 只有明确筛选「相册 = 信息卡」时才展示 -->
+            <if test="folder == null or folder == ''">AND ifnull(ph.folder, '') != '信息卡'</if>
             <if test="fileType != null and fileType != ''">AND ph.file_type = #{fileType}</if>
             <if test="fileUrl != null and fileUrl != ''">AND ph.file_url = #{fileUrl}</if>
             <!-- 相册筛选：品种 / 性别 / 来源基地 / 所属房间都取猫咪档案当前值 -->
@@ -68,24 +71,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by breed
     </select>
 
-    <!-- 按猫聚合的相册信息卡：一只猫一张卡，封面取该猫最新一张照片 -->
+    <!-- 按猫聚合的相册信息卡：一只猫一张卡，封面取该猫最新一张照片（信息卡不参与，选「信息卡」筛选时才出现） -->
     <select id="selectPhotoCatCards" parameterType="CatPhoto" resultType="java.util.LinkedHashMap">
         select p.cat_id as catId, p.cat_name as catName, p.archive_no as archiveNo,
                p.breed as breed, p.sex as sex, p.base_id as baseId, p.ward_id as wardId,
                b.base_name as baseName, w.ward_name as wardName,
                (select count(*) from cat_photo x where x.cat_id = p.cat_id
                  <if test="folder != null and folder != ''">and x.folder = #{folder}</if>
+                 <if test="folder == null or folder == ''">and ifnull(x.folder, '') != '信息卡'</if>
                  <if test="fileType != null and fileType != ''">and x.file_type = #{fileType}</if>
                ) as photoCount,
-               (select coalesce(nullif(x.thumb_url, ''), x.file_url)
+               <!-- 封面优先用图片：视频没有缩略图时拿不出可显示的封面，会导致整张卡空白；
+                    只有该猫确实没有图片时才退回视频缩略图 -->
+               (select coalesce(nullif(x.thumb_url, ''),
+                               if(x.file_type = '1', x.file_url, null))
                   from cat_photo x
                  where x.cat_id = p.cat_id
                  <if test="folder != null and folder != ''">and x.folder = #{folder}</if>
+                 <if test="folder == null or folder == ''">and ifnull(x.folder, '') != '信息卡'</if>
                  <if test="fileType != null and fileType != ''">and x.file_type = #{fileType}</if>
-                 order by x.create_time desc, x.photo_id desc limit 1) as coverUrl,
+                 <if test="fileType == null or fileType == ''">order by (case when x.file_type = '1' then 0 else 1 end),</if>
+                 <if test="fileType != null and fileType != ''">order by</if>
+                 x.create_time desc, x.photo_id desc limit 1) as coverUrl,
                (select x.create_time from cat_photo x
                  where x.cat_id = p.cat_id
                  <if test="folder != null and folder != ''">and x.folder = #{folder}</if>
+                 <if test="folder == null or folder == ''">and ifnull(x.folder, '') != '信息卡'</if>
                  <if test="fileType != null and fileType != ''">and x.file_type = #{fileType}</if>
                  order by x.create_time desc, x.photo_id desc limit 1) as latestTime
           from cat_profile p
@@ -95,6 +106,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             p.del_flag = '0'
             and exists (select 1 from cat_photo x where x.cat_id = p.cat_id
                         <if test="folder != null and folder != ''">and x.folder = #{folder}</if>
+                        <if test="folder == null or folder == ''">and ifnull(x.folder, '') != '信息卡'</if>
                         <if test="fileType != null and fileType != ''">and x.file_type = #{fileType}</if>
                        )
             <if test="catId != null">AND p.cat_id = #{catId}</if>

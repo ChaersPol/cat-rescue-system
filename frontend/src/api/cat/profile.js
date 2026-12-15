@@ -9,6 +9,15 @@ export function listCatProfile(query) {
   })
 }
 
+// 建档查重：同名/同别名的已有档案，保存前二次确认
+export function listCatNameDuplicates(query) {
+  return request({
+    url: '/cat/profile/duplicates',
+    method: 'get',
+    params: query
+  })
+}
+
 // 查询猫咪档案详细
 export function getCatProfile(id) {
   return request({

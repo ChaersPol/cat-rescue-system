@@ -3,6 +3,7 @@ package com.ruoyi.cat.domain;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.common.core.domain.BaseEntity;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
@@ -39,6 +40,12 @@ public class CatMedicationGroup extends BaseEntity
 
     /** 疗程进度：如「第2天/共7天」「第2次/共4次」；同组多药疗程不一致时为空（展开明细按药看） */
     private String courseText;
+
+    /**
+     * 按药拆开的方案行（非表字段）：{text: "艾滋药（共60天）· 第60天", urgent: true}
+     * urgent = 今天是该药最后一天或倒数前一天，前端用红字提醒。
+     */
+    private List<Map<String, Object>> drugPlanLines;
     /** 来源处方id（组内任一条带处方即算） */
     private Long prescriptionId;
     /** 执行状态（0未完成 1已完成），同时兼作筛选条件 */
@@ -153,6 +160,16 @@ public class CatMedicationGroup extends BaseEntity
     public void setCourseText(String courseText)
     {
         this.courseText = courseText;
+    }
+
+    public List<Map<String, Object>> getDrugPlanLines()
+    {
+        return drugPlanLines;
+    }
+
+    public void setDrugPlanLines(List<Map<String, Object>> drugPlanLines)
+    {
+        this.drugPlanLines = drugPlanLines;
     }
 
     public Long getPrescriptionId()

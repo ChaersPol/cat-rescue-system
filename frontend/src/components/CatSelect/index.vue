@@ -16,7 +16,10 @@
       :value="item.catId"
     >
       <span class="cat-select-name">{{ item.catName }}</span>
+      <el-tag v-if="isDuplicate(item)" size="small" type="warning" effect="plain" class="cat-select-dup">重名</el-tag>
       <span class="cat-select-label" v-if="item.archiveNo">（{{ item.archiveNo }}）</span>
+      <!-- 重名时补上病房和状态，开处方选猫不用背编号 -->
+      <span v-if="isDuplicate(item)" class="cat-select-extra">{{ duplicateExtra(item) }}</span>
       <span v-if="item.breed" class="cat-select-breed">{{ item.breed }}</span>
     </el-option>
     <template #empty>
@@ -27,6 +30,7 @@
 
 <script setup name="CatSelect">
 import { listCatProfile, getCatProfile } from "@/api/cat/profile"
+import { listCatWard } from "@/api/cat/ward"
 import { formatCatLabel, onMasterDataChanged, MASTER_KIND } from "@/utils/catCache"
 
 /**
@@ -53,6 +57,41 @@ const options = ref([])
 const loading = ref(false)
 const loaded = ref(false)
 
+// 重名提示：名字相同的猫在下拉里标「重名」，并补上病房 + 状态方便区分
+const { proxy } = getCurrentInstance()
+const { cat_status } = proxy.useDict('cat_status')
+const wards = ref([])
+const nameCount = computed(() => {
+  const map = new Map()
+  options.value.forEach(item => {
+    const name = String(item.catName || '').trim()
+    if (name) map.set(name, (map.get(name) || 0) + 1)
+  })
+  return map
+})
+
+function isDuplicate(item) {
+  // 后端列表接口带 duplicateName；单条补录或旧数据没有该字段时，退回用当前下拉里的重名数判断
+  if (item.duplicateName !== undefined && item.duplicateName !== null) {
+    return !!item.duplicateName
+  }
+  return (nameCount.value.get(String(item.catName || '').trim()) || 0) > 1
+}
+
+function wardName(wardId) {
+  const ward = wards.value.find(w => String(w.wardId) === String(wardId))
+  return ward ? ward.wardName : ''
+}
+
+function statusLabel(status) {
+  const dict = (cat_status.value || []).find(d => String(d.value) === String(status))
+  return dict ? dict.label : ''
+}
+
+function duplicateExtra(item) {
+  return [wardName(item.wardId), statusLabel(item.status)].filter(Boolean).join(' · ')
+}
+
 // 猫咪列表有效期：新增猫咪档案后，别的页面已挂载的选择器不能一直用旧列表
 const CACHE_TTL = 60 * 1000
 let loadedAt = 0
@@ -70,9 +109,12 @@ const innerValue = computed({
   }
 })
 
-// 全站统一写法：名字（档案编号）
+// 全站统一写法：名字（档案编号）；重名时再补病房 · 状态
 function buildLabel(item) {
-  return formatCatLabel(item.catName, item.archiveNo)
+  const label = formatCatLabel(item.catName, item.archiveNo)
+  if (!isDuplicate(item)) return label
+  const extra = duplicateExtra(item)
+  return extra ? `${label} · ${extra}` : label
 }
 
 function loadOptions(force) {
@@ -141,6 +183,7 @@ const offMasterData = onMasterDataChanged(MASTER_KIND.CAT, () => {
 
 onMounted(() => {
   loadOptions()
+  listCatWard({ pageNum: 1, pageSize: 500 }).then(res => { wards.value = res.rows || [] }).catch(() => {})
 })
 
 onBeforeUnmount(() => {
@@ -159,6 +202,14 @@ onBeforeUnmount(() => {
 }
 .cat-select-name {
   color: #303133;
+}
+.cat-select-dup {
+  margin-left: 4px;
+}
+.cat-select-extra {
+  color: #909399;
+  font-size: 12px;
+  margin-right: 8px;
 }
 .cat-select-breed {
   color: #c0c4cc;

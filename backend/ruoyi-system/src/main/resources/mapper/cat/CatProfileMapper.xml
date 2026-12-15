@@ -33,6 +33,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <!-- 列表不返回 base64 本体，只返回是否已生成，供「二维码」列展示 -->
         <result property="hasQrCode" column="has_qr_code" />
         <result property="archived" column="archived" />
+        <result property="duplicateName" column="duplicate_name" />
         <result property="createBy" column="create_by" />
         <!-- 建档人昵称（展示用）：create_by 存的是登录名 admin，直接显示会和其它页面的姓名对不上 -->
         <result property="creatorName" column="creator_name" />
@@ -49,9 +50,25 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </sql>
 
     <!-- 列表查询不返回 Base64 二维码，避免列表接口数据过大；只带 has_qr_code 标记 -->
+    <!-- duplicate_name：是否有同名档案（非本行），列表里提示可能重复建档 -->
     <sql id="selectCatProfileListVo">
-        select cat_id, archive_no, cat_name, alias, breed, sex, age_estimate, birth_date, birth_estimated, weight, personality, source, capture_date, capture_point, neutered, dewormed, vaccinated, feature, registrar, status, base_id, ward_id, owner_base_id, hospital_name, (case when qr_code is not null and qr_code &lt;&gt; '' then 1 else 0 end) as has_qr_code, archived, create_by, create_time, update_by, update_time, remark from cat_profile
+        select cat_id, archive_no, cat_name, alias, breed, sex, age_estimate, birth_date, birth_estimated, weight, personality, source, capture_date, capture_point, neutered, dewormed, vaccinated, feature, registrar, status, base_id, ward_id, owner_base_id, hospital_name, (case when qr_code is not null and qr_code &lt;&gt; '' then 1 else 0 end) as has_qr_code, archived, create_by, create_time, update_by, update_time, remark,
+               (select case when count(*) &gt; 1 then 1 else 0 end
+                  from cat_profile d
+                 where d.del_flag = '0' and trim(d.cat_name) = trim(cat_profile.cat_name)) as duplicate_name
+          from cat_profile
     </sql>
+
+    <!-- 建档查重：正式名字或别名相同（排除自己） -->
+    <select id="selectNameDuplicates" resultMap="CatProfileResult">
+        <include refid="selectCatProfileListVo"/>
+        where del_flag = '0'
+          <if test="excludeCatId != null">and cat_id &lt;&gt; #{excludeCatId}</if>
+          and (trim(cat_name) = trim(#{catName})
+          <if test="alias != null and alias != ''"> or trim(ifnull(alias, '')) = trim(#{alias})</if>
+          )
+        order by cat_id
+    </select>
 
     <select id="selectCatProfileById" parameterType="Long" resultMap="CatProfileResult">
         <include refid="selectCatProfileVo"/>

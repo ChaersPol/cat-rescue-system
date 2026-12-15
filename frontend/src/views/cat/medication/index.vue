@@ -75,11 +75,15 @@
             </div>
             <div class="card-meta">
                <span>{{ row.drugCount }} 种药</span>
-               <span v-if="row.courseText" class="course-text">{{ row.courseText }}</span>
                <span v-if="row.executor">执行人 {{ row.executor }}</span>
                <span v-if="isDone(row) && row.execTime">{{ timeOnly(row.execTime) }} 完成</span>
             </div>
-            <div class="card-drugs">{{ row.drugPlans || row.drugNames }}</div>
+            <div class="card-drugs">
+               <template v-if="row.drugPlanLines && row.drugPlanLines.length">
+                  <div v-for="(p, i) in row.drugPlanLines" :key="i" :class="{ 'drug-ending': p.urgent }">{{ p.text }}</div>
+               </template>
+               <template v-else>{{ row.drugPlans || row.drugNames }}</template>
+            </div>
             <div class="card-actions">
                <el-button v-if="isDone(row)" size="small" @click="openExec(row, 'photos')">补照片</el-button>
                <el-button v-if="isDone(row)" size="small" type="warning" plain @click="revoke(row)">撤回</el-button>
@@ -173,11 +177,16 @@
          <el-table-column label="时间段" width="80" align="center">
             <template #default="scope">{{ periodLabel(scope.row.timePeriod) }}</template>
          </el-table-column>
-         <el-table-column label="药品" min-width="220" :show-overflow-tooltip="true">
+         <el-table-column label="药品" min-width="220">
             <template #default="scope">
                <el-tag size="small" type="primary" effect="plain">{{ scope.row.drugCount }} 种</el-tag>
-               <span class="drug-names">{{ scope.row.drugPlans || scope.row.drugNames }}</span>
-               <el-tag v-if="scope.row.courseText" size="small" type="success" effect="plain" class="course-tag">{{ scope.row.courseText }}</el-tag>
+               <span class="drug-names">
+                  <template v-if="scope.row.drugPlanLines && scope.row.drugPlanLines.length">
+                     <span v-for="(p, i) in scope.row.drugPlanLines" :key="i" class="drug-plan-line"
+                        :class="{ 'drug-ending': p.urgent }">{{ p.text }}</span>
+                  </template>
+                  <template v-else>{{ scope.row.drugPlans || scope.row.drugNames }}</template>
+               </span>
             </template>
          </el-table-column>
          <el-table-column label="执行人" prop="executor" width="100" align="center">
@@ -961,6 +970,16 @@ watch(() => route.query, () => openQuickEntry())
 .drug-names {
   margin-left: 6px;
   font-size: 13px;
+  /* 后端一行一味药（药名 + 共N天 + 第X天），这里按换行展示 */
+  white-space: pre-line;
+}
+.drug-plan-line {
+  display: block;
+}
+/* 最后一天 / 倒数前一天：红字提醒复诊或续药 */
+.drug-ending {
+  color: var(--el-color-danger);
+  font-weight: 600;
 }
 .group-detail {
   padding: 8px 16px 8px 48px;
@@ -1053,6 +1072,8 @@ watch(() => route.query, () => openQuickEntry())
   color: var(--el-text-color-regular);
   margin-top: 6px;
   line-height: 20px;
+  /* 后端一行一味药，每味药带自己的疗程和进度 */
+  white-space: pre-line;
 }
 .card-actions {
   display: flex;
