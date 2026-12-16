@@ -8,6 +8,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.cat.domain.CatDeworm;
@@ -56,6 +58,11 @@ public class CatReminderGenerateService
     private CatConfigMapper catConfigMapper;
     @Autowired
     private CatMedicationCourseService medicationCourseService;
+
+    /** target_user 列宽 512，留点余量按 500 截断，避免收件人超长写库失败 */
+    private static final int MAX_TARGET_USER_LEN = 500;
+
+    private static final Logger log = LoggerFactory.getLogger(CatReminderGenerateService.class);
 
     /** 疫苗/驱虫到期提醒：默认提前 7 天开始提醒 */
     private static final String KEY_ADVANCE = "reminder.advance.days";
@@ -157,7 +164,30 @@ public class CatReminderGenerateService
         {
             names.addAll(postUsers);
         }
-        return names.isEmpty() ? null : String.join(",", names);
+        if (names.isEmpty())
+        {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String name : names)
+        {
+            if (name == null || name.isEmpty())
+            {
+                continue;
+            }
+            int extra = (sb.length() == 0 ? 0 : 1) + name.length();
+            if (sb.length() + extra > MAX_TARGET_USER_LEN)
+            {
+                log.warn("提醒收件人超过 {} 字符，已截断", MAX_TARGET_USER_LEN);
+                break;
+            }
+            if (sb.length() > 0)
+            {
+                sb.append(',');
+            }
+            sb.append(name);
+        }
+        return sb.length() == 0 ? null : sb.toString();
     }
 
     /**
@@ -212,8 +242,17 @@ public class CatReminderGenerateService
     {
         if (!exists(reminder))
         {
-            catReminderMapper.insertCatReminder(reminder);
-            return true;
+            try
+            {
+                catReminderMapper.insertCatReminder(reminder);
+                return true;
+            }
+            catch (Exception e)
+            {
+                // 单条提醒写失败（如字段超长）只跳过这条，不影响本轮其余提醒
+                log.warn("写入提醒失败，已跳过：type={}, catId={}, err={}",
+                        reminder.getReminderType(), reminder.getCatId(), e.getMessage());
+            }
         }
         return false;
     }

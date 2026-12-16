@@ -243,12 +243,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- 病房授权助理：猫在哪个病房，就通知管这个病房的助理 -->
+    <!-- 只取岗位是助理的账号，管理员/物资等也会被授权进病房，不能一并算作助理 -->
     <select id="selectWardAssistantNames" resultType="String">
         select distinct u.user_name
         from cat_ward_auth a
         inner join sys_user u on u.user_id = a.user_id
+        inner join sys_user_post up on up.user_id = u.user_id
+        inner join sys_post p on p.post_id = up.post_id
         where a.ward_id = #{wardId}
           and u.del_flag = '0' and u.status = '0'
+          and p.status = '0'
+          and (p.post_code = 'nurse_assistant' or p.post_name like '%助理%')
         order by u.user_name
     </select>
 

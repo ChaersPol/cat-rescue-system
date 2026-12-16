@@ -386,8 +386,16 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         CatMedicationExec result = execMapper.selectExec(request.getCatId(), request.getUseDate(), period);
         if (complete)
         {
-            // 今天是某味药的最后一剂时，顺手生成「疗程结束待复诊」提醒，并把文案带回前端弹窗
-            result.setCourseEndTips(courseService.onGroupCompleted(request.getCatId(), request.getUseDate(), period));
+            // 今天是某味药的最后一剂时，顺手生成「疗程结束待复诊」提醒，并把文案带回前端弹窗；
+            // 提醒只是附带动作，任何异常都不能让已经保存好的打卡回滚
+            try
+            {
+                result.setCourseEndTips(courseService.onGroupCompleted(request.getCatId(), request.getUseDate(), period));
+            }
+            catch (Exception e)
+            {
+                result.setCourseEndTips(new ArrayList<>());
+            }
         }
         return result;
     }

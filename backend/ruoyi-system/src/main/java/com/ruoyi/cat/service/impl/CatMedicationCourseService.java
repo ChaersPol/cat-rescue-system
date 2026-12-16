@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.cat.domain.CatConfig;
@@ -52,6 +54,10 @@ public class CatMedicationCourseService
     /** 用药类提醒的收件岗位（医生），配置为空则只发病房助理 */
     private static final String KEY_POST_MEDICATION = "reminder.post.medication";
     private static final String DEFAULT_POST_MEDICATION = "主治医生,住院医师";
+    /** target_user 列宽 512，留点余量按 500 截断，绝不让收件人超长写库失败 */
+    private static final int MAX_TARGET_USER_LEN = 500;
+
+    private static final Logger log = LoggerFactory.getLogger(CatMedicationCourseService.class);
 
     @Autowired
     private CatMedicationMapper medicationMapper;
@@ -116,25 +122,33 @@ public class CatMedicationCourseService
         {
             return;
         }
-        if (!isNew)
+        try
         {
-            // 方案变了，之前按旧疗程生成的结疗待办全部失效，先关掉避免误报
-            reminderMapper.closePendingCourseReminders(prescription.getPrescriptionId(),
-                    "处方已调整，自动关闭", currentOperator());
-            if (!planChanged)
+            if (!isNew)
             {
-                return;
+                // 方案变了，之前按旧疗程生成的结疗待办全部失效，先关掉避免误报
+                reminderMapper.closePendingCourseReminders(prescription.getPrescriptionId(),
+                        "处方已调整，自动关闭", currentOperator());
+                if (!planChanged)
+                {
+                    return;
+                }
             }
+            CatProfile cat = catProfileMapper.selectCatProfileById(prescription.getCatId());
+            String catName = cat == null ? "该猫" : cat.getCatName();
+            String drugs = drugNames(prescription);
+            String content = isNew
+                    ? "猫咪「" + catName + "」新增用药：" + drugs + "；共 " + prescription.getDays()
+                        + " 天，请按用药记录按时打卡。"
+                    : "猫咪「" + catName + "」的用药处方已调整：" + drugs + "，请按新的用药记录打卡。";
+            createIfAbsent(prescription.getCatId(), prescription, isNew ? TITLE_NEW : TITLE_ADJUST,
+                    content, new Date(), cat);
         }
-        CatProfile cat = catProfileMapper.selectCatProfileById(prescription.getCatId());
-        String catName = cat == null ? "该猫" : cat.getCatName();
-        String drugs = drugNames(prescription);
-        String content = isNew
-                ? "猫咪「" + catName + "」新增用药：" + drugs + "；共 " + prescription.getDays()
-                    + " 天，请按用药记录按时打卡。"
-                : "猫咪「" + catName + "」的用药处方已调整：" + drugs + "，请按新的用药记录打卡。";
-        createIfAbsent(prescription.getCatId(), prescription, isNew ? TITLE_NEW : TITLE_ADJUST,
-                content, new Date(), cat);
+        catch (Exception e)
+        {
+            // 提醒是附带动作，写失败不能把保存处方/诊断的主事务一起拖回滚
+            log.warn("生成用药处方提醒失败（不影响处方保存）：{}", e.getMessage());
+        }
     }
 
     /** 处方停用：把还没处理的结疗待办关掉 */
@@ -538,28 +552,37 @@ public class CatMedicationCourseService
     private boolean createIfAbsent(Long catId, CatPrescription prescription, String title, String content,
                                    Date remindDate, CatProfile cat)
     {
-        CatReminder probe = new CatReminder();
-        probe.setReminderType(TYPE_MEDICATION);
-        probe.setCatId(catId);
-        probe.setContent(content);
-        if (reminderMapper.selectCountByBizKey(probe) > 0)
+        try
         {
+            CatReminder probe = new CatReminder();
+            probe.setReminderType(TYPE_MEDICATION);
+            probe.setCatId(catId);
+            probe.setContent(content);
+            if (reminderMapper.selectCountByBizKey(probe) > 0)
+            {
+                return false;
+            }
+            CatReminder reminder = new CatReminder();
+            reminder.setCatId(catId);
+            reminder.setSourceType(SOURCE_TYPE);
+            reminder.setSourceId(prescription.getPrescriptionId());
+            reminder.setReminderType(TYPE_MEDICATION);
+            reminder.setTitle(title);
+            reminder.setContent(content);
+            reminder.setRemindDate(remindDate);
+            reminder.setHandleStatus("0");
+            reminder.setTargetUser(resolveTargetUser(cat));
+            // 定时任务里没有登录上下文，取不到用户名时记为 system
+            reminder.setCreateBy(currentOperator());
+            reminderMapper.insertCatReminder(reminder);
+            return true;
+        }
+        catch (Exception e)
+        {
+            // 提醒是打卡/保存处方的附带动作，写失败不能把主事务拖回滚（曾因此打卡存不上）
+            log.warn("写入用药提醒失败（不影响主业务）：catId={}, title={}, err={}", catId, title, e.getMessage());
             return false;
         }
-        CatReminder reminder = new CatReminder();
-        reminder.setCatId(catId);
-        reminder.setSourceType(SOURCE_TYPE);
-        reminder.setSourceId(prescription.getPrescriptionId());
-        reminder.setReminderType(TYPE_MEDICATION);
-        reminder.setTitle(title);
-        reminder.setContent(content);
-        reminder.setRemindDate(remindDate);
-        reminder.setHandleStatus("0");
-        reminder.setTargetUser(resolveTargetUser(cat));
-        // 定时任务里没有登录上下文，取不到用户名时记为 system
-        reminder.setCreateBy(currentOperator());
-        reminderMapper.insertCatReminder(reminder);
-        return true;
     }
 
     /**
@@ -597,7 +620,39 @@ public class CatMedicationCourseService
                 }
             }
         }
-        return names.isEmpty() ? null : String.join(",", names);
+        return joinTargetUser(names);
+    }
+
+    /**
+     * 收件人拼成逗号分隔串，超过列宽就按人截断（后面的收件人丢掉），
+     * 宁可少通知一个人，也不能让整条提醒写不进去把主业务拖挂。
+     */
+    private String joinTargetUser(Set<String> names)
+    {
+        if (names == null || names.isEmpty())
+        {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String name : names)
+        {
+            if (name == null || name.isEmpty())
+            {
+                continue;
+            }
+            int extra = (sb.length() == 0 ? 0 : 1) + name.length();
+            if (sb.length() + extra > MAX_TARGET_USER_LEN)
+            {
+                log.warn("提醒收件人超过 {} 字符，已截断：原有 {} 人", MAX_TARGET_USER_LEN, names.size());
+                break;
+            }
+            if (sb.length() > 0)
+            {
+                sb.append(',');
+            }
+            sb.append(name);
+        }
+        return sb.length() == 0 ? null : sb.toString();
     }
 
     private int effectiveDays(CatPrescription prescription, String drugName)
