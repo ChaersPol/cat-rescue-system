@@ -41,7 +41,48 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table v-loading="loading" :data="list" @selection-change="handleSelectionChange" :row-class-name="rowClassName">
+    <!-- ==================== 手机端：卡片（提醒内容要能完整读，不挤在表格里） ==================== -->
+    <div v-if="isNarrow" class="card-list" v-loading="loading">
+      <el-empty v-if="!list.length" description="没有符合条件的提醒" :image-size="70" />
+      <div v-for="row in list" :key="row.reminderId" class="rem-card" :class="{ unread: row.status === '0' }">
+        <div class="rem-head">
+          <el-tag :type="typeTag(row.reminderType)" size="small">{{ row.reminderType }}</el-tag>
+          <span class="rem-title">{{ row.title }}</span>
+          <el-tag v-if="row.status === '0'" type="danger" size="small" effect="dark">未读</el-tag>
+          <el-tag v-else type="success" size="small" effect="plain">已读</el-tag>
+        </div>
+        <div class="rem-content">{{ row.content }}</div>
+        <div v-if="row.conflictTip" class="conflict-tip">
+          <el-icon class="conflict-icon"><WarningFilled /></el-icon>
+          <span>{{ row.conflictTip }}</span>
+        </div>
+        <div class="rem-meta">
+          <span v-if="row.catId">{{ catName(row.catId) }}</span>
+          <span :class="{ 'overdue': isOverdue(row) }">{{ parseTime(row.remindDate, '{y}-{m}-{d}') }}</span>
+          <span v-if="row.deferCount > 0" class="defer-hint-inline">
+            已推迟 {{ row.deferCount }} 次<template v-if="row.originDate">（原 {{ parseTime(row.originDate, '{m}-{d}') }}）</template>
+          </span>
+        </div>
+        <div v-if="row.reminderType === '用药'" class="rem-handle">
+          <el-tag v-if="row.handleStatus === '1'" size="small" type="success">已联系医生</el-tag>
+          <el-tag v-else-if="row.handleStatus === '2'" size="small" type="info">已忽略</el-tag>
+          <el-tag v-else size="small" type="warning" effect="plain">待处理</el-tag>
+          <span v-if="row.handleNote" class="rem-handle-note">{{ row.handleNote }}</span>
+        </div>
+        <div class="rem-actions">
+          <el-button
+            v-if="row.reminderType === '用药' && row.handleStatus !== '1' && row.handleStatus !== '2'"
+            size="small" type="success" plain icon="Finished" @click="openHandle(row)">处理</el-button>
+          <el-button v-if="row.status === '0'" size="small" type="success" plain icon="Check"
+            @click="handleMarkRead(row)" v-hasPermi="['cat:reminder:edit']">已读</el-button>
+          <el-button size="small" type="warning" plain icon="Clock" @click="handleDefer(row)" v-hasPermi="['cat:reminder:edit']">推迟</el-button>
+          <el-button size="small" type="primary" plain icon="Edit" @click="handleUpdate(row)" v-hasPermi="['cat:reminder:edit']">修改</el-button>
+          <el-button size="small" type="danger" plain icon="Delete" @click="handleDelete(row)" v-hasPermi="['cat:reminder:remove']">删除</el-button>
+        </div>
+      </div>
+    </div>
+
+    <el-table v-else v-loading="loading" :data="list" @selection-change="handleSelectionChange" :row-class-name="rowClassName">
       <el-table-column type="selection" width="45" align="center" v-if="$route.meta.canRemove" />
       <el-table-column label="序号" type="index" :index="i => $seqIndex(i, queryParams)" width="56" align="center" />
       <el-table-column label="类型" align="center" prop="reminderType" width="90">
@@ -623,5 +664,76 @@ onActivated(() => {
 }
 .muted {
   color: var(--el-text-color-placeholder);
+}
+
+/* ---------------- 手机卡片 ---------------- */
+.card-list {
+  min-height: 200px;
+}
+.rem-card {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  background: var(--el-bg-color);
+}
+.rem-card.unread {
+  border-color: var(--el-color-danger-light-5);
+  background: var(--el-color-danger-light-9);
+}
+.rem-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rem-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  line-height: 20px;
+  word-break: break-all;
+}
+.rem-content {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.rem-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.defer-hint-inline {
+  color: #e6a23c;
+}
+.rem-handle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.rem-handle-note {
+  color: var(--el-text-color-secondary);
+  word-break: break-all;
+}
+.rem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.rem-actions .el-button + .el-button {
+  margin-left: 0;
 }
 </style>
