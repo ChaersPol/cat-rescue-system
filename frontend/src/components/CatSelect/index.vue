@@ -2,6 +2,8 @@
   <el-select
     v-model="innerValue"
     filterable
+    remote
+    :remote-method="handleRemoteSearch"
     clearable
     :loading="loading"
     :placeholder="placeholder"
@@ -56,6 +58,11 @@ const emit = defineEmits(["update:modelValue", "change"])
 const options = ref([])
 const loading = ref(false)
 const loaded = ref(false)
+// 下拉默认展示最近 500 只；输入时走服务端 keyword 全库搜，档案超过 500 也不会漏
+let defaultOptions = []
+let searchKeyword = ''
+let reqSeq = 0
+let searchTimer = null
 
 // 重名提示：名字相同的猫在下拉里标「重名」，并补上病房 + 状态方便区分
 const { proxy } = getCurrentInstance()
@@ -118,23 +125,73 @@ function buildLabel(item) {
 }
 
 function loadOptions(force) {
-  if (loading.value) {
+  if (loading.value && !force) {
     return
   }
-  if (!force && !isStale()) {
+  if (!force && loaded.value && !isStale()) {
+    if (!searchKeyword) {
+      options.value = defaultOptions
+      ensureSelectedPresent()
+    }
     return
   }
+  const seq = ++reqSeq
   loading.value = true
   listCatProfile({ pageNum: 1, pageSize: 500 })
     .then(response => {
-      options.value = response.rows || []
+      if (seq !== reqSeq) {
+        return
+      }
+      defaultOptions = response.rows || []
       loaded.value = true
       loadedAt = Date.now()
-      ensureSelectedPresent()
+      // 正在输入搜索词时不覆盖搜索结果
+      if (!searchKeyword) {
+        options.value = defaultOptions
+        ensureSelectedPresent()
+      }
     })
     .finally(() => {
-      loading.value = false
+      if (seq === reqSeq) {
+        loading.value = false
+      }
     })
+}
+
+// 输入关键字：服务端按名字/编号/别名等全库搜，解决默认 500 条之外的老档案选不到
+function handleRemoteSearch(query) {
+  const kw = String(query || '').trim()
+  searchKeyword = kw
+  clearTimeout(searchTimer)
+  if (!kw) {
+    if (loaded.value && !isStale()) {
+      options.value = defaultOptions
+      ensureSelectedPresent()
+    } else {
+      loadOptions(true)
+    }
+    return
+  }
+  searchTimer = setTimeout(() => {
+    if (searchKeyword !== kw) {
+      return
+    }
+    const seq = ++reqSeq
+    loading.value = true
+    listCatProfile({ pageNum: 1, pageSize: 100, keyword: kw })
+      .then(response => {
+        if (seq !== reqSeq || searchKeyword !== kw) {
+          return
+        }
+        options.value = response.rows || []
+        ensureSelectedPresent()
+      })
+      .finally(() => {
+        if (seq === reqSeq) {
+          loading.value = false
+        }
+      })
+  }, 250)
 }
 
 // 编辑历史数据时，选中的猫可能不在默认列表里（已归档/已删除），单独补一条
@@ -157,9 +214,23 @@ function ensureSelectedPresent() {
 }
 
 function handleVisibleChange(visible) {
-  // 每次展开都检查一次：新增猫咪后立刻能选到，不用刷新页面
-  if (visible && isStale()) {
-    loadOptions()
+  if (visible) {
+    // 每次展开都检查一次：新增猫咪后立刻能选到，不用刷新页面
+    searchKeyword = ''
+    if (!loaded.value || isStale()) {
+      loadOptions(true)
+    } else {
+      options.value = defaultOptions
+      ensureSelectedPresent()
+    }
+  } else {
+    // 收起后清掉搜索态，下次打开回到默认列表
+    clearTimeout(searchTimer)
+    searchKeyword = ''
+    if (loaded.value) {
+      options.value = defaultOptions
+      ensureSelectedPresent()
+    }
   }
 }
 

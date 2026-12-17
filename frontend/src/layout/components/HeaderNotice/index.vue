@@ -60,11 +60,15 @@ function notifyMedicationReminders(list) {
   if (!fresh.length) return
   fresh.forEach(n => {
     shown.add(n.reminderId)
-    ElNotification({
+    const notify = ElNotification({
       title: n.title || '用药提醒',
       message: n.content || '',
       type: 'warning',
-      duration: 10000
+      duration: 10000,
+      onClick: () => {
+        notify.close()
+        openReminder(n)
+      }
     })
   })
   sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify(Array.from(shown).slice(-200)))
@@ -163,7 +167,7 @@ function onNoticeLeave() {
   noticeLeaveTimer.value = setTimeout(() => { noticeVisible.value = false }, 150)
 }
 
-// 点开某条提醒：先标记本人已读，再跳到提醒列表处理
+// 点开某条提醒：先标记本人已读，再跳到提醒列表并定位到这一条
 function openReminder(item) {
   if (item.status !== '1') {
     markReadCatReminder(item.reminderId).catch(() => {})
@@ -171,7 +175,7 @@ function openReminder(item) {
     unreadCount.value = Math.max(0, unreadCount.value - 1)
   }
   noticeVisible.value = false
-  router.push('/system/reminder')
+  router.push({ path: '/system/reminder', query: { reminderId: item.reminderId } })
 }
 
 function goReminderPage() {

@@ -25,6 +25,13 @@
       </el-form-item>
     </el-form>
 
+    <el-alert v-if="queryParams.reminderId" type="info" :closable="false" show-icon class="mb8">
+      <template #title>
+        已定位到指定提醒，当前只显示这一条。
+        <el-button link type="primary" size="small" @click="clearTargetReminder">查看全部提醒</el-button>
+      </template>
+    </el-alert>
+
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
         <el-button type="primary" plain icon="Refresh" @click="handleGenerate" v-hasPermi="['cat:reminder:list']">生成到期提醒</el-button>
@@ -297,6 +304,7 @@ const { proxy } = getCurrentInstance()
 const { catBaseName, catWardName } = useCatCache()
 const { isNarrow } = useNarrow()
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const roles = computed(() => userStore.roles || [])
 /** 医生和管理岗能改处方，走「去站内诊断」；助理走「处理」记录联系结果 */
@@ -337,7 +345,8 @@ const data = reactive({
     catWardId: undefined,
     reminderType: undefined,
     status: undefined,
-    catId: undefined
+    catId: undefined,
+    reminderId: undefined
   },
   rules: {
     reminderType: [{ required: true, message: '提醒类型不能为空', trigger: 'change' }],
@@ -445,13 +454,45 @@ function reset() {
   proxy.clearFormValidate('reminderRef')
 }
 
+// 从顶栏铃铛 / 右上角通知点进来时带 reminderId：清掉其他筛选，只显示这一条提醒
+function applyTargetReminder(id) {
+  const rid = Number(id)
+  if (!rid) return false
+  queryParams.value.reminderType = undefined
+  queryParams.value.status = undefined
+  queryParams.value.catId = undefined
+  queryParams.value.catBaseId = undefined
+  queryParams.value.catWardId = undefined
+  queryParams.value.reminderId = rid
+  queryParams.value.pageNum = 1
+  getList()
+  return true
+}
+
+function clearTargetReminder() {
+  queryParams.value.reminderId = undefined
+  if (route.query && route.query.reminderId) {
+    router.replace({ path: route.path, query: {} })
+  }
+  handleQuery()
+}
+
 function handleQuery() {
   queryParams.value.pageNum = 1
+  // 手动搜索时退出「只看指定提醒」，按当前筛选条件正常查
+  queryParams.value.reminderId = undefined
+  if (route.query && route.query.reminderId) {
+    router.replace({ path: route.path, query: {} })
+  }
   getList()
 }
 
 function resetQuery() {
   proxy.resetForm('queryRef')
+  queryParams.value.reminderId = undefined
+  if (route.query && route.query.reminderId) {
+    router.replace({ path: route.path, query: {} })
+  }
   handleQuery()
 }
 
@@ -581,7 +622,14 @@ function handleDelete(row) {
 }
 
 loadCats()
-getList()
+if (!applyTargetReminder(route.query && route.query.reminderId)) {
+  getList()
+}
+
+// 已在提醒页时从铃铛/通知再点一条，只改 query 不重建组件，这里跟着定位
+watch(() => route.query && route.query.reminderId, id => {
+  if (id) applyTargetReminder(id)
+})
 
 // 在疫苗 / 驱虫台账里直接改「下次接种」时，后台会把这里的提醒日期一起改掉；
 // 页签是 keep-alive 缓存的，切回来补拉一次，避免还显示旧日期。
