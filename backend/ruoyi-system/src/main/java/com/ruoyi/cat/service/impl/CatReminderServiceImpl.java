@@ -5,6 +5,8 @@ import java.util.Date;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.common.core.domain.entity.SysRole;
+import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.cat.domain.CatConfig;
 import com.ruoyi.cat.domain.CatDeworm;
 import com.ruoyi.cat.domain.CatReminder;
@@ -71,6 +73,11 @@ public class CatReminderServiceImpl implements ICatReminderService
         {
             throw new ServiceException("该提醒不需要处理状态，标记已读或推迟即可");
         }
+        // 医生/管理岗能改处方，应该去站内诊断续方或停药，不走助理的「已联系医生」登记
+        if (isPrescriptionEditor(SecurityUtils.getLoginUser().getUser()))
+        {
+            throw new ServiceException("请到站内诊断中修改处方或续方");
+        }
         String status = handleStatus == null ? "0" : handleStatus.trim();
         if (!"0".equals(status) && !"1".equals(status) && !"2".equals(status))
         {
@@ -86,6 +93,36 @@ public class CatReminderServiceImpl implements ICatReminderService
         List<CatReminder> list = reminderIdMapper.selectCatReminderList(reminderId);
         conflictService.fillConflictTips(list);
         return list;
+    }
+
+    /** 当前账号能否改处方（医生 / 管理岗 / 超管），这类账号不走助理的处理弹窗 */
+    private boolean isPrescriptionEditor(SysUser user)
+    {
+        if (user == null)
+        {
+            return false;
+        }
+        if (SecurityUtils.isAdmin(user.getUserId()))
+        {
+            return true;
+        }
+        if (user.getRoles() == null)
+        {
+            return false;
+        }
+        for (SysRole role : user.getRoles())
+        {
+            if (role == null || role.getRoleKey() == null)
+            {
+                continue;
+            }
+            String key = role.getRoleKey();
+            if ("admin".equals(key) || "manager".equals(key) || "doctor".equals(key))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

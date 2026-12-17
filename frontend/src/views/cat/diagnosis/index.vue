@@ -1462,13 +1462,29 @@ function handleExport() {
   proxy.download("cat/diagnosis/export", { ...buildParams() }, `diagnosis_${new Date().getTime()}.xlsx`)
 }
 
-// 扫码页「+ 快速记一笔」带 add=1&catId=xx 进来：直接打开新增，猫咪已填好
+// 站内诊断页的快捷入口：
+// 1) 提醒中心「去站内诊断」带 editId=xx：直接打开原诊断编辑（续方/改方）
+// 2) 提醒中心找不到关联诊断时带 catId：按这只猫筛选列表
+// 3) 扫码页「+ 快速记一笔」带 add=1&catId=xx：直接打开新增，猫咪已填好
 function openQuickEntry() {
   const q = route.query || {}
-  if (String(q.add) !== '1' || !q.catId) return
-  handleAdd()
-  form.value.catId = Number(q.catId)
-  router.replace({ path: route.path, query: {} })
+  if (q.editId) {
+    handleUpdate({ diagnosisId: Number(q.editId) })
+    router.replace({ path: route.path, query: {} })
+    return
+  }
+  if (String(q.add) === '1' && q.catId) {
+    handleAdd()
+    form.value.catId = Number(q.catId)
+    router.replace({ path: route.path, query: {} })
+    return
+  }
+  if (q.catId) {
+    queryParams.value.catId = Number(q.catId)
+    queryParams.value.pageNum = 1
+    getList()
+    router.replace({ path: route.path, query: {} })
+  }
 }
 
 function todayStr() {

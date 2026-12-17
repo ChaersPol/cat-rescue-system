@@ -70,8 +70,12 @@
           <span v-if="row.handleNote" class="rem-handle-note">{{ row.handleNote }}</span>
         </div>
         <div class="rem-actions">
+          <!-- 医生/管理岗：直接去站内诊断改处方；助理：记录「已联系医生/忽略」 -->
           <el-button
-            v-if="row.reminderType === '用药' && row.handleStatus !== '1' && row.handleStatus !== '2'"
+            v-if="row.reminderType === '用药' && row.sourceId && canEditPrescription"
+            size="small" type="primary" plain icon="FirstAidKit" @click="goDiagnosis(row)">去站内诊断</el-button>
+          <el-button
+            v-if="row.reminderType === '用药' && row.handleStatus !== '1' && row.handleStatus !== '2' && !canEditPrescription"
             size="small" type="success" plain icon="Finished" @click="openHandle(row)">处理</el-button>
           <el-button v-if="row.status === '0'" size="small" type="success" plain icon="Check"
             @click="handleMarkRead(row)" v-hasPermi="['cat:reminder:edit']">已读</el-button>
@@ -150,8 +154,10 @@
       </el-table-column>
       <el-table-column label="操作" align="center" :width="isNarrow ? 200 : 310" fixed="right" class-name="small-padding fixed-width" v-if="checkPermi(['cat:reminder:list', 'cat:reminder:edit', 'cat:reminder:remove'])">
         <template #default="scope">
-          <!-- 用药待办：已联系医生/忽略，填结论后留档；助理没有编辑权限也要能处理 -->
-          <el-button v-if="scope.row.reminderType === '用药' && scope.row.handleStatus !== '1' && scope.row.handleStatus !== '2'"
+          <!-- 医生/管理岗：直接去站内诊断改处方；助理：记录「已联系医生/忽略」 -->
+          <el-button v-if="scope.row.reminderType === '用药' && scope.row.sourceId && canEditPrescription"
+            link type="primary" icon="FirstAidKit" @click="goDiagnosis(scope.row)">去站内诊断</el-button>
+          <el-button v-if="scope.row.reminderType === '用药' && scope.row.handleStatus !== '1' && scope.row.handleStatus !== '2' && !canEditPrescription"
             link type="success" icon="Finished" @click="openHandle(scope.row)">处理</el-button>
           <el-button v-if="scope.row.status === '0'" link type="success" icon="Check" @click="handleMarkRead(scope.row)" v-hasPermi="['cat:reminder:edit']">已读</el-button>
           <el-button link type="warning" icon="Clock" @click="handleDefer(scope.row)" v-hasPermi="['cat:reminder:edit']">推迟</el-button>
@@ -282,12 +288,19 @@ import {
   handleCatReminder
 } from '@/api/cat/reminder'
 import { listCatProfile } from '@/api/cat/profile'
+import { getCatPrescription } from '@/api/cat/prescription'
 import { catLabelOf, formatCatLabel, useCatCache } from '@/utils/catCache'
 import { useNarrow } from '@/utils/useNarrow'
+import useUserStore from '@/store/modules/user'
 
 const { proxy } = getCurrentInstance()
 const { catBaseName, catWardName } = useCatCache()
 const { isNarrow } = useNarrow()
+const router = useRouter()
+const userStore = useUserStore()
+const roles = computed(() => userStore.roles || [])
+/** 医生和管理岗能改处方，走「去站内诊断」；助理走「处理」记录联系结果 */
+const canEditPrescription = computed(() => roles.value.includes('doctor') || roles.value.includes('admin') || roles.value.includes('manager'))
 
 const list = ref([])
 const open = ref(false)
@@ -349,6 +362,28 @@ function rowClassName({ row }) {
 function typeTag(type) {
   const map = { 疫苗: 'success', 驱虫: 'warning', 回访: 'primary', 用药: 'success', 库存: 'danger', 转诊: 'info', 老龄: 'warning' }
   return map[type] || 'info'
+}
+
+/**
+ * 医生/管理岗：跳到站内诊断去改处方。
+ * 提醒的 sourceId 是处方 ID，先查出它关联的原诊断，直接打开修改；找不到就退回按这只猫筛选诊断列表。
+ */
+function goDiagnosis(row) {
+  const toList = () => {
+    router.push({ path: '/medical/diagnosis', query: row.catId ? { catId: row.catId } : {} })
+  }
+  if (!row.sourceId) {
+    toList()
+    return
+  }
+  getCatPrescription(row.sourceId).then(res => {
+    const diagnosisId = res && res.data && res.data.diagnosisId
+    if (diagnosisId) {
+      router.push({ path: '/medical/diagnosis', query: { editId: diagnosisId } })
+    } else {
+      toList()
+    }
+  }).catch(() => toList())
 }
 
 function openHandle(row) {
