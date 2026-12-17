@@ -18,6 +18,7 @@ import com.ruoyi.cat.domain.CatDiagnosisSummary;
 import com.ruoyi.cat.domain.CatMaterial;
 import com.ruoyi.cat.domain.CatMedication;
 import com.ruoyi.cat.domain.CatPrescription;
+import com.ruoyi.cat.domain.CatPrescriptionItem;
 import com.ruoyi.cat.domain.CatProfile;
 import com.ruoyi.cat.domain.CatStockRecord;
 import com.ruoyi.cat.domain.CatVaccine;
@@ -493,6 +494,101 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         return prescription != null && prescription.getItems() != null && !prescription.getItems().isEmpty();
     }
 
+    /**
+     * 这行用药是否改成「打卡时扣库存」：有对应处方给药方案的药才按天扣，
+     * 其它检查耗材、无处方的用药仍按开单数量立即出库。
+     */
+    private boolean isDeferredToCheckin(CatDiagnosis diagnosis, CatDiagnosisItem item)
+    {
+        if (!ITEM_TYPE_DRUG.equals(item.getItemType()))
+        {
+            return false;
+        }
+        return findPrescriptionItem(diagnosis.getPrescription(), item.getItemName()) != null;
+    }
+
+    /** 在处方明细里按药名找对应的那一行 */
+    private CatPrescriptionItem findPrescriptionItem(CatPrescription prescription, String drugName)
+    {
+        if (prescription == null || prescription.getItems() == null || StringUtils.isEmpty(drugName))
+        {
+            return null;
+        }
+        for (CatPrescriptionItem pi : prescription.getItems())
+        {
+            if (pi != null && pi.getDrugName() != null && pi.getDrugName().trim().equals(drugName.trim()))
+            {
+                return pi;
+            }
+        }
+        return null;
+    }
+
+    /** 整疗程总用量：每次数量 × 每天次数（时段数）× 实际用药天数（间隔按剂次数算） */
+    private BigDecimal courseTotalQty(CatDiagnosis diagnosis, CatDiagnosisItem item)
+    {
+        BigDecimal qty = item.getQuantity() == null ? BigDecimal.ONE : item.getQuantity();
+        CatPrescriptionItem pi = findPrescriptionItem(diagnosis.getPrescription(), item.getItemName());
+        if (!ITEM_TYPE_DRUG.equals(item.getItemType()) || pi == null)
+        {
+            return qty;
+        }
+        int periods = pi.periodList().size();
+        if (periods == 0)
+        {
+            periods = 1;
+        }
+        CatPrescription prescription = diagnosis.getPrescription();
+        int rxDays = prescription.getDays() == null || prescription.getDays() < 1 ? 1 : prescription.getDays();
+        int days = pi.getDays() != null && pi.getDays() > 0 ? pi.getDays() : rxDays;
+        int interval = pi.getIntervalDays() == null || pi.getIntervalDays() < 1 ? 1 : pi.getIntervalDays();
+        int doseDays = (days - 1) / interval + 1;
+        return qty.multiply(BigDecimal.valueOf((long) periods * doseDays));
+    }
+
+    /** 把诊断明细里的物资与每次用量补到处方明细上（前端旧版本没传时兜底） */
+    private void fillPrescriptionMaterials(CatDiagnosis diagnosis)
+    {
+        CatPrescription prescription = diagnosis.getPrescription();
+        List<CatDiagnosisItem> diagnosisItems = diagnosis.getItems();
+        if (prescription == null || prescription.getItems() == null || diagnosisItems == null)
+        {
+            return;
+        }
+        for (CatPrescriptionItem pi : prescription.getItems())
+        {
+            if (pi == null || StringUtils.isEmpty(pi.getDrugName()))
+            {
+                continue;
+            }
+            for (CatDiagnosisItem di : diagnosisItems)
+            {
+                if (!ITEM_TYPE_DRUG.equals(di.getItemType()) || di.getItemName() == null
+                        || !di.getItemName().trim().equals(pi.getDrugName().trim()))
+                {
+                    continue;
+                }
+                if (pi.getMaterialId() == null)
+                {
+                    pi.setMaterialId(di.getMaterialId());
+                }
+                if (pi.getStockQty() == null)
+                {
+                    pi.setStockQty(di.getQuantity());
+                }
+                if (pi.getMaterialId() != null && StringUtils.isEmpty(pi.getMaterialName()))
+                {
+                    CatMaterial material = materialMapper.selectCatMaterialById(pi.getMaterialId());
+                    if (material != null)
+                    {
+                        pi.setMaterialName(material.getMaterialName());
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     /** 本次提交的开单明细里还有没有药品行（用来判断「药是不是被全删了」） */
     private boolean hasDrugItem(CatDiagnosis diagnosis)
     {
@@ -523,6 +619,8 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
             return;
         }
         CatPrescription prescription = diagnosis.getPrescription();
+        // 库存改成打卡时扣：物资与每次用量随处方明细带到每条用药记录上
+        fillPrescriptionMaterials(diagnosis);
         prescription.setCatId(diagnosis.getCatId());
         prescription.setDiagnosisId(diagnosis.getDiagnosisId());
         if (StringUtils.isEmpty(prescription.getDoctor()))
@@ -579,7 +677,8 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         {
             item.setPrice(BigDecimal.ZERO);
         }
-        item.setAmount(item.getQuantity().multiply(item.getPrice()));
+        // 费用按整疗程总量算：每次数量 × 每天次数 × 疗程天数（间隔用药按实际剂次数）
+        item.setAmount(courseTotalQty(diagnosis, item).multiply(item.getPrice()));
         item.setDiagnosisId(diagnosis.getDiagnosisId());
         item.setCatId(diagnosis.getCatId());
         if (StringUtils.isEmpty(item.getItemType()))
@@ -592,6 +691,11 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
     private void applyStockOut(CatDiagnosis diagnosis, CatDiagnosisItem item, Date happen)
     {
         if (item.getMaterialId() == null)
+        {
+            return;
+        }
+        // 用药按天打卡，库存改在每天打卡完成时扣，开单时不再一次性出库
+        if (isDeferredToCheckin(diagnosis, item))
         {
             return;
         }

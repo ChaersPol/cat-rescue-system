@@ -353,6 +353,10 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
                     medication.setSourceType(SOURCE_PRESCRIPTION);
                     medication.setDiagnosisId(prescription.getDiagnosisId());
                     medication.setPrescriptionId(prescription.getPrescriptionId());
+                    // 库存不在开方时扣：把物资和每次用量带到每条打卡记录上，完成打卡时才扣
+                    medication.setMaterialId(item.getMaterialId());
+                    medication.setMaterialName(item.getMaterialName());
+                    medication.setStockQty(item.getStockQty());
                     medication.setRemark(cut(item.getUsageNote(), 400));
                     medication.setCreateBy(operator);
                     medicationMapper.insertCatMedication(medication);

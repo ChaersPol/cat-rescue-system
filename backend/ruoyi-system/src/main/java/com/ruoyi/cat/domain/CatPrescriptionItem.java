@@ -44,6 +44,12 @@ public class CatPrescriptionItem
     private String usageNote;
     /** 排序 */
     private Integer sort;
+    /** 关联物资 id：打卡完成时按每次用量扣库存 */
+    private Long materialId;
+    /** 物资名称快照 */
+    private String materialName;
+    /** 每次用量（库存单位），每次打卡完成扣一次 */
+    private java.math.BigDecimal stockQty;
 
     /** 把「早,晚」拆成列表，空值返回空列表（展开用药明细时逐个时段生成记录） */
     public List<String> periodList()
@@ -162,5 +168,35 @@ public class CatPrescriptionItem
     public void setSort(Integer sort)
     {
         this.sort = sort;
+    }
+
+    public Long getMaterialId()
+    {
+        return materialId;
+    }
+
+    public void setMaterialId(Long materialId)
+    {
+        this.materialId = materialId;
+    }
+
+    public String getMaterialName()
+    {
+        return materialName;
+    }
+
+    public void setMaterialName(String materialName)
+    {
+        this.materialName = materialName;
+    }
+
+    public java.math.BigDecimal getStockQty()
+    {
+        return stockQty;
+    }
+
+    public void setStockQty(java.math.BigDecimal stockQty)
+    {
+        this.stockQty = stockQty;
     }
 }

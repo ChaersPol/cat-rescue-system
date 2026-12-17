@@ -1,11 +1,14 @@
 package com.ruoyi.cat.service.impl;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +33,8 @@ import com.ruoyi.common.utils.StringUtils;
 @Service
 public class CatMedicationServiceImpl implements ICatMedicationService
 {
+    private static final Logger log = LoggerFactory.getLogger(CatMedicationServiceImpl.class);
+
     /** 执行状态：0 未完成 / 1 已完成 */
     private static final String EXEC_DONE = "1";
 
@@ -108,14 +113,8 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         medicationId.setExecutor(staffService.validateOptional("用药执行人",
                 ICatStaffService.SCOPE_ALL, medicationId.getExecutor()));
         normalizeMaterial(medicationId);
-        int rows = medicationIdMapper.insertCatMedication(medicationId);
-        if (rows > 0)
-        {
-            ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION, medicationId.getMedicationId(),
-                    medicationId.getMaterialId(), medicationId.getStockQty(), medicationId.getCatId(),
-                    medicationId.getUseDate(), "用药", medicationId.getDrugName());
-        }
-        return rows;
+        // 库存改为每天打卡完成时扣，保存用药方案时不再立即出库
+        return medicationIdMapper.insertCatMedication(medicationId);
     }
 
     /** 药品和剂量都是台账的基本信息，缺一项这条记录就说不清吃了什么 */
@@ -184,20 +183,10 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         medicationId.setExecutor(staffService.validateOptional("用药执行人",
                 ICatStaffService.SCOPE_ALL, medicationId.getExecutor()));
         normalizeMaterial(medicationId);
-        // 只有本次确实动了物资（重新挂 / 主动取消）才去核库存，避免别的字段保存时误冲销出库单
-        boolean materialTouched = medicationId.getMaterialId() != null
-                || Boolean.TRUE.equals(medicationId.getClearMaterial());
         int rows = medicationIdMapper.updateCatMedication(medicationId);
         // 医生表单里也有执行情况那一栏：执行人 / 不良反应 / 照片
         syncExec(old, medicationId);
-        // 诊断/处方展开出来的明细不碰库存——那批药在开单时已经按诊断明细出库过一次了
-        if (rows > 0 && materialTouched && old.getDiagnosisId() == null && old.getPrescriptionId() == null)
-        {
-            ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION, old.getMedicationId(),
-                    medicationId.getMaterialId(), medicationId.getStockQty(), old.getCatId(),
-                    old.getUseDate(), "用药",
-                    medicationId.getDrugName() != null ? medicationId.getDrugName() : old.getDrugName());
-        }
+        // 未打卡的组库存还没扣，改动物资只影响之后打卡时扣哪个物资
         return rows;
     }
 
@@ -241,7 +230,6 @@ public class CatMedicationServiceImpl implements ICatMedicationService
         calendar.setTime(medication.getUseDate());
 
         int inserted = 0;
-        Long firstId = null;
         for (int i = 0; i < total; i++)
         {
             Date day = calendar.getTime();
@@ -274,30 +262,16 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                 record.setAdverseReaction(medication.getAdverseReaction());
                 record.setPhotos(medication.getPhotos());
                 record.setRemark(medication.getRemark());
-                // 物资关联每行都带上（列表能看出这批药用的是什么），但数量只写第一行：
-                // 一次发药只出一张出库单，后面几行 stock_qty 为空表示「本行不单独扣库存」。
+                // 每行都带物资和每次用量：哪一天打卡完成，就扣哪一天的库存
                 record.setMaterialId(medication.getMaterialId());
                 record.setMaterialName(medication.getMaterialName());
-                if (firstId == null)
-                {
-                    record.setStockQty(medication.getStockQty());
-                }
+                record.setStockQty(medication.getStockQty());
                 record.setCreateBy(medication.getCreateBy());
                 inserted += medicationIdMapper.insertCatMedication(record);
-                if (firstId == null)
-                {
-                    firstId = record.getMedicationId();
-                }
             }
             calendar.add(Calendar.DAY_OF_MONTH, 1);
         }
-        // 只按第一行出库一次，与诊断开方「一次发药」口径一致
-        if (firstId != null && medication.getMaterialId() != null)
-        {
-            ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION, firstId,
-                    medication.getMaterialId(), medication.getStockQty(), medication.getCatId(),
-                    medication.getUseDate(), "用药", medication.getDrugName());
-        }
+        // 库存改为各天打卡完成时才扣，批量录入不再提前出库
         return inserted;
     }
 
@@ -314,6 +288,7 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                 if (id != null)
                 {
                     ledgerStockService.clear(CatLedgerStockService.REF_MEDICATION, id, null);
+                    ledgerStockService.clear(CatLedgerStockService.REF_MEDICATION_CHECKIN, id, null);
                 }
             }
         }
@@ -384,6 +359,15 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             execMapper.updateExec(request);
         }
         CatMedicationExec result = execMapper.selectExec(request.getCatId(), request.getUseDate(), period);
+        // 完成打卡按每味药的每次用量扣库存；撤回则把这次扣的补回
+        if (complete)
+        {
+            syncGroupStock(request.getCatId(), request.getUseDate(), period, true);
+        }
+        else if ("0".equals(status))
+        {
+            syncGroupStock(request.getCatId(), request.getUseDate(), period, false);
+        }
         if (complete)
         {
             // 今天是某味药的最后一剂时，顺手生成「疗程结束待复诊」提醒，并把文案带回前端弹窗；
@@ -449,6 +433,7 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             for (Long id : removed)
             {
                 ledgerStockService.clear(CatLedgerStockService.REF_MEDICATION, id, request.getCatId());
+                ledgerStockService.clear(CatLedgerStockService.REF_MEDICATION_CHECKIN, id, request.getCatId());
             }
         }
         String operator = SecurityUtils.getUsername();
@@ -481,12 +466,6 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                     update.setClearMaterial(detail.getClearMaterial());
                 }
                 medicationIdMapper.updateCatMedication(update);
-                if (detail.getMaterialId() != null || Boolean.TRUE.equals(detail.getClearMaterial()))
-                {
-                    ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION, detail.getMedicationId(),
-                            detail.getMaterialId(), detail.getStockQty(), request.getCatId(),
-                            request.getUseDate(), "用药", detail.getDrugName());
-                }
             }
             else
             {
@@ -501,11 +480,10 @@ public class CatMedicationServiceImpl implements ICatMedicationService
                 // 医生手工加的这一次用药，标成「手动录入」，与处方展开的明细区分
                 add.setSourceType("1");
                 add.setCreateBy(operator);
+                add.setMaterialId(detail.getMaterialId());
+                add.setStockQty(detail.getStockQty());
                 normalizeMaterial(add);
                 medicationIdMapper.insertCatMedication(add);
-                ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION, add.getMedicationId(),
-                        add.getMaterialId(), add.getStockQty(), request.getCatId(),
-                        request.getUseDate(), "用药", add.getDrugName());
             }
         }
         // 同一波提交里带了执行情况就一起落
@@ -519,6 +497,45 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             exec.setPhotos(request.getPhotos());
             exec.setAdverseReaction(request.getAdverseReaction());
             saveExec(exec);
+        }
+    }
+
+    /**
+     * 同步一组用药的打卡库存：完成时按每条药的「每次用量」出库，撤回时按净值冲销。
+     * 库存异常不能卡住打卡，逐条兜底。
+     */
+    private void syncGroupStock(Long catId, Date useDate, String period, boolean complete)
+    {
+        List<CatMedication> details = medicationIdMapper.selectGroupDetails(catId, useDate, period);
+        if (details == null)
+        {
+            return;
+        }
+        for (CatMedication m : details)
+        {
+            if (m.getMedicationId() == null)
+            {
+                continue;
+            }
+            try
+            {
+                if (complete && m.getMaterialId() != null && m.getStockQty() != null
+                        && m.getStockQty().compareTo(BigDecimal.ZERO) > 0)
+                {
+                    ledgerStockService.sync(CatLedgerStockService.REF_MEDICATION_CHECKIN,
+                            m.getMedicationId(), m.getMaterialId(), m.getStockQty(), m.getCatId(),
+                            m.getUseDate(), "用药打卡", m.getDrugName(), m.getSourceType());
+                }
+                else
+                {
+                    ledgerStockService.clear(CatLedgerStockService.REF_MEDICATION_CHECKIN,
+                            m.getMedicationId(), m.getCatId());
+                }
+            }
+            catch (Exception e)
+            {
+                log.warn("用药打卡同步库存失败 medicationId=" + m.getMedicationId(), e);
+            }
         }
     }
 

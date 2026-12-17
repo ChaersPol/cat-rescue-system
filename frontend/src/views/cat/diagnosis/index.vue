@@ -371,7 +371,7 @@
                   上面是历史记录里的手写内容，仅原样保留；要调整请点一下重新选
                </div>
                <div class="form-tip">
-                  只能从目录选，关联物资的项目会<b>自动出库扣库存</b>，用药/疫苗/驱虫会<b>自动写台账</b>
+                  只能从目录选，检查耗材等保存后<b>自动出库扣库存</b>；用药在<b>每天打卡完成时按每次用量扣库存</b>，疫苗/驱虫会自动写台账
                </div>
                <!-- 给药计划：只在选了「用药」类项目时出现，保存时据此生成用药打卡任务 -->
                <div class="rx-plan" v-if="drugRows.length">
@@ -400,7 +400,7 @@
                   </li>
                </ul>
                <div class="form-tip" v-if="form.items && form.items.length">
-                  合计 {{ itemTotal }} 元；保存后自动生成出库记录，台账里会标明「站内诊断」
+                  合计 {{ itemTotal }} 元（用药按整疗程总量算）；耗材保存后自动出库，用药在每天打卡完成时扣库存
                </div>
             </el-form-item>
             <el-form-item label="医嘱/预后" prop="medicalAdvice">
@@ -811,17 +811,27 @@ const pickableItems = computed(() => {
   })
 })
 
+// 用药费用按整疗程算：每次数量 × 每天次数（时段数）× 实际用药天数（间隔按剂次数）
+function courseMultiplier(item) {
+  if (String(item.itemType) !== '2') return 1
+  const periods = Array.isArray(item.periods) ? item.periods.length : 0
+  const perDay = periods || 1
+  const days = Number(item.days || rxPlan.days || 1)
+  const interval = Math.max(1, Number(item.intervalDays || 1))
+  const doseDays = Math.floor((days - 1) / interval) + 1
+  return perDay * Math.max(1, doseDays)
+}
+function itemAmount(item) {
+  return Number(item.quantity || 0) * Number(item.price || 0) * courseMultiplier(item)
+}
+
 const pickedTotal = computed(() =>
-  pickedItems.value
-    .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.price || 0), 0)
-    .toFixed(2)
+  pickedItems.value.reduce((sum, item) => sum + itemAmount(item), 0).toFixed(2)
 )
 
 // 表单里已选明细的合计
 const itemTotal = computed(() =>
-  (form.value.items || [])
-    .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.price || 0), 0)
-    .toFixed(2)
+  (form.value.items || []).reduce((sum, item) => sum + itemAmount(item), 0).toFixed(2)
 )
 
 function isPicked(row) {
@@ -918,7 +928,7 @@ function confirmPick() {
       price,
       quantity,
       usageNote: item.usageNote,
-      amount: Number((quantity * price).toFixed(2)),
+      amount: Number(itemAmount(item).toFixed(2)),
       stock: item.stock,
       // 给药方案只对「用药」有意义，值就存在明细行上，保存诊断时组装成处方
       dosage: isDrug ? item.dosage : undefined,
@@ -1633,7 +1643,10 @@ function syncPrescription() {
       timePeriods: (d.periods || []).join(','),
       days: d.days || null,
       intervalDays: d.intervalDays || 1,
-      usageNote: d.usageNote
+      usageNote: d.usageNote,
+      materialId: d.materialId,
+      materialName: d.materialName,
+      stockQty: d.quantity
     }))
   }
 }

@@ -394,18 +394,18 @@
             <el-form-item label="关联物资" prop="materialId">
                <material-select v-model="form.materialId" @change="onFormMaterialChange" />
                <div class="form-tip">
-                  挂了物资，保存后自动生成一张<b>出库单</b>并扣库存；不选就不动库存。「剂量」是每次吃多少，这里的「用量」是从库房领了多少。
+                  挂了物资，<b>每天打卡完成时</b>按「每次用量」扣一次库存；不选就不动库存。「剂量」是每次吃多少，这里的「每次用量」是每次从库房领了多少。
                </div>
             </el-form-item>
-            <el-form-item label="本次用量" prop="stockQty" v-if="form.materialId">
+            <el-form-item label="每次用量" prop="stockQty" v-if="form.materialId">
                <el-input-number v-model="form.stockQty" :min="0" :precision="2" :step="1" controls-position="right" style="width: 100%" />
                <div class="form-tip" v-if="formMaterialStock !== null">
                   当前库存 <b>{{ formMaterialStock }}{{ formMaterialUnit }}</b>
                   <span v-if="form.stockQty > formMaterialStock" class="stock-warn">
-                     · 本次用量超出库存，保存后库存会变成负数（允许，事后入库补齐即可）
+                     · 每次用量超出库存，打卡后会扣成负数（允许，事后入库补齐即可）
                   </span>
-                  <span v-else> · 扣完剩 {{ roundStock(formMaterialStock - (form.stockQty || 0)) }}{{ formMaterialUnit }}</span>
-                  <span v-if="batchDays > 1"> · 连续 {{ batchDays }} 天<b>只扣这一次</b>（一次发药）</span>
+                  <span v-else> · 每次打卡扣 {{ form.stockQty || 0 }}{{ formMaterialUnit }}</span>
+                  <span v-if="batchDays > 1"> · 连续 {{ batchDays }} 天，每天打卡各扣一次</span>
                </div>
             </el-form-item>
             <el-form-item label="执行人" prop="executor">

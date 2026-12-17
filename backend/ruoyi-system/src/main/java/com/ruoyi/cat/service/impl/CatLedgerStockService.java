@@ -39,6 +39,8 @@ public class CatLedgerStockService
     public static final String REF_VACCINE = "2";
     /** 业务类型：驱虫台账 */
     public static final String REF_DEWORM = "3";
+    /** 业务类型：用药打卡（每个用药明细行打卡完成时扣一次） */
+    public static final String REF_MEDICATION_CHECKIN = "4";
 
     @Autowired
     private CatStockRecordMapper stockRecordMapper;
@@ -67,6 +69,13 @@ public class CatLedgerStockService
     public void sync(String refType, Long refId, Long materialId, BigDecimal qty,
                      Long catId, Date happen, String title, String detail)
     {
+        sync(refType, refId, materialId, qty, catId, happen, title, detail, "1");
+    }
+
+    /** 同上，可指定库存来源 source_type（1 手工录入 / 2 站内诊断） */
+    public void sync(String refType, Long refId, Long materialId, BigDecimal qty,
+                     Long catId, Date happen, String title, String detail, String sourceType)
+    {
         if (refType == null || refId == null)
         {
             return;
@@ -88,8 +97,8 @@ public class CatLedgerStockService
         out.setRecordDate(happen == null ? new Date() : happen);
         out.setPurpose(cut(buildPurpose(title, detail, material.getMaterialName()), 200));
         out.setOperator(staffService.currentStaffName());
-        // 手工录入性质的出库，来源与手工登记一致；真正的「这单从哪来」看 ref_type / ref_id
-        out.setSourceType("1");
+        // 真正的「这单从哪来」看 ref_type / ref_id；来源按业务带过来
+        out.setSourceType(StringUtils.isEmpty(sourceType) ? "1" : sourceType);
         out.setRefType(refType);
         out.setRefId(refId);
         out.setCatId(catId);
@@ -177,6 +186,10 @@ public class CatLedgerStockService
         if (REF_DEWORM.equals(refType))
         {
             return "驱虫台账";
+        }
+        if (REF_MEDICATION_CHECKIN.equals(refType))
+        {
+            return "用药打卡";
         }
         return "台账";
     }

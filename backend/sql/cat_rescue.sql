@@ -771,6 +771,9 @@ CREATE TABLE `cat_prescription_item` (
   `interval_days` int DEFAULT '1' COMMENT '用药间隔天数（1=每天，2=每2天一次）',
   `usage_note` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '用法说明',
   `sort` int DEFAULT '0' COMMENT '排序',
+  `material_id` bigint DEFAULT NULL COMMENT '关联物资id（打卡时扣库存）',
+  `material_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '物资名称快照',
+  `stock_qty` decimal(12,2) DEFAULT NULL COMMENT '每次用量（库存单位，每次打卡扣一次）',
   PRIMARY KEY (`item_id`),
   KEY `idx_ps` (`prescription_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='处方明细';
