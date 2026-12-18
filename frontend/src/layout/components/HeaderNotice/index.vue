@@ -68,6 +68,7 @@ function notifyMedicationReminders(list) {
       message: n.content || '',
       type: 'warning',
       duration: 10000,
+      customClass: 'medication-notify',
       onClick: () => {
         notify.close()
         openReminder(n)
@@ -94,6 +95,7 @@ function notifyMedicationReminders(list) {
     ),
     type: 'warning',
     duration: 10000,
+    customClass: 'medication-notify',
     onClick: () => {
       notify.close()
       router.push('/system/reminder')
@@ -322,4 +324,11 @@ function markAllRead() {
   cursor: pointer;
 }
 .notice-popover .notice-footer:hover { background: var(--el-fill-color-light); }
+</style>
+
+<style lang="scss">
+/* 通知卡片整体可点击跳转提醒列表，鼠标悬停显示小手 */
+.el-notification.medication-notify {
+  cursor: pointer;
+}
 </style>

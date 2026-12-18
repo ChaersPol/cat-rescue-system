@@ -365,8 +365,8 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
             diagnosisId.setVisitType(diagnosisIdMapper.countVisitByCatId(diagnosisId.getCatId()) > 0
                     ? VISIT_REVISIT : VISIT_FIRST);
         }
-        // 「检查项目及用药」只能从目录选，不接受手写：没有明细就直接拒绝
-        prepareItems(diagnosisId);
+        // 「检查项目及用药」只能从目录选，不接受手写；复诊可不选，初诊没有明细就直接拒绝
+        prepareItems(diagnosisId, VISIT_REVISIT.equals(diagnosisId.getVisitType()));
         int rows = diagnosisIdMapper.insertCatDiagnosis(diagnosisId);
         // 开单：写明细 + 自动出库扣库存 + 写对应台账（开了处方的话，用药台账交给处方展开）
         saveItems(diagnosisId);
@@ -392,7 +392,14 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         }
         if (itemsTouched)
         {
-            prepareItems(diagnosisId);
+            // 复诊允许把检查/用药全部删掉（停药后清空），初诊仍必须至少选一项
+            String visitType = diagnosisId.getVisitType();
+            if (StringUtils.isEmpty(visitType) && diagnosisId.getDiagnosisId() != null)
+            {
+                CatDiagnosis old = diagnosisIdMapper.selectCatDiagnosisById(diagnosisId.getDiagnosisId());
+                visitType = old == null ? null : old.getVisitType();
+            }
+            prepareItems(diagnosisId, VISIT_REVISIT.equals(visitType));
         }
         int rows = diagnosisIdMapper.updateCatDiagnosis(diagnosisId);
         // 病房被清空时（前端传空），上面的动态 SQL 不会写 null，这里单独清一次
@@ -442,12 +449,17 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
      * 2. 以目录数据补齐名称/单价，保证快照真实；
      * 3. 把明细名称拼回 check_items 字段，库里永远与明细一致。
      */
-    private void prepareItems(CatDiagnosis diagnosis)
+    private void prepareItems(CatDiagnosis diagnosis, boolean allowEmpty)
     {
         List<CatDiagnosisItem> items = diagnosis.getItems();
         if (items == null || items.isEmpty())
         {
-            throw new ServiceException("请从「检查项目及用药」目录中选择，该栏不支持手写");
+            if (allowEmpty)
+            {
+                diagnosis.setCheckItems("");
+                return;
+            }
+            throw new ServiceException("初诊请从「检查项目及用药」目录中至少选择一项，该栏不支持手写");
         }
         for (CatDiagnosisItem item : items)
         {

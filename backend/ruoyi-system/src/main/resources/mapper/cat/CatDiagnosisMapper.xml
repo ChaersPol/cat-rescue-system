@@ -293,7 +293,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="diagnosisResult != null">diagnosis_result = #{diagnosisResult},</if>
             <!-- 体重允许清空（误填后要能删掉），所以不加 != '' 判断 -->
             <if test="weight != null">weight = #{weight},</if>
-            <if test="checkItems != null and checkItems != ''">check_items = #{checkItems},</if>
+            <!-- 允许写入空串：复诊把检查/用药全删掉时要能清掉旧文字 -->
+            <if test="checkItems != null">check_items = #{checkItems},</if>
             <if test="medicalAdvice != null">medical_advice = #{medicalAdvice},</if>
             <!-- 允许写入空串，删掉检查照片后能把 check_photos 清空 -->
             <if test="checkPhotos != null">check_photos = #{checkPhotos},</if>

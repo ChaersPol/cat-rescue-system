@@ -303,7 +303,7 @@
                <el-date-picker v-model="form.visitDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="请选择就诊日期" style="width: 100%" />
             </el-form-item>
             <el-form-item label="就诊类型" prop="visitType">
-               <el-radio-group v-model="form.visitType">
+               <el-radio-group v-model="form.visitType" @change="onVisitTypeChange">
                   <el-radio-button value="1">初诊</el-radio-button>
                   <el-radio-button value="2">复诊</el-radio-button>
                </el-radio-group>
@@ -355,13 +355,13 @@
             <el-form-item label="诊断结果" prop="diagnosisResult">
                <el-input v-model="form.diagnosisResult" type="textarea" :rows="2" placeholder="初步诊断结果" />
             </el-form-item>
-            <el-form-item label="检查项目及用药" prop="checkItems" required>
+            <el-form-item label="检查项目及用药" prop="checkItems">
                <!-- 不支持手写，整栏就是一个可点击的选择框：点一下打开目录弹窗 -->
                <div class="item-picker" :class="{ 'is-empty': !itemPickerText, 'is-legacy': isLegacyItems }"
                   @click="openItemPicker">
                   <el-icon class="item-picker-icon"><FirstAidKit /></el-icon>
                   <span v-if="itemPickerText" class="item-picker-text">{{ itemPickerText }}</span>
-                  <span v-else class="item-picker-placeholder">点击从目录选择检查项目及用药（不支持手写）</span>
+                  <span v-else class="item-picker-placeholder">点击从目录选择检查项目及用药（不支持手写，复诊可不选）</span>
                   <span class="item-picker-action">
                      {{ form.items && form.items.length ? '重新选择' : '选择' }}
                      <el-icon><ArrowRight /></el-icon>
@@ -371,7 +371,7 @@
                   上面是历史记录里的手写内容，仅原样保留；要调整请点一下重新选
                </div>
                <div class="form-tip">
-                  只能从目录选，检查耗材等保存后<b>自动出库扣库存</b>；用药在<b>每天打卡完成时按每次用量扣库存</b>，疫苗/驱虫会自动写台账
+                  只能从目录选，复诊可不选或删掉已停的药（初诊必选）；检查耗材等保存后<b>自动出库扣库存</b>；用药在<b>每天打卡完成时按每次用量扣库存</b>，疫苗/驱虫会自动写台账
                </div>
                <!-- 给药计划：只在选了「用药」类项目时出现，保存时据此生成用药打卡任务 -->
                <div class="rx-plan" v-if="drugRows.length">
@@ -864,7 +864,8 @@ function removePickedAt(index) {
 // 「检查项目及用药」那栏不支持手写，永远按已选明细自动拼接
 function syncCheckItemsText() {
   const names = (form.value.items || []).map(item => item.itemName).join('、')
-  form.value.checkItems = names || undefined
+  // 清空时传空串而不是 undefined，后端据此真正清掉 check_items 旧文字
+  form.value.checkItems = names || ''
 }
 
 // 只读汇总用的两段小文案
@@ -982,7 +983,23 @@ const data = reactive({
     catId: [{ required: true, message: '请选择猫咪', trigger: 'change' }],
     visitDate: [{ required: true, message: '请选择就诊日期', trigger: 'change' }],
     visitType: [{ required: true, message: '请选择就诊类型（初诊/复诊）', trigger: 'change' }],
-    baseId: [{ required: true, message: '请选择当前治疗基地', trigger: 'change' }]
+    baseId: [{ required: true, message: '请选择当前治疗基地', trigger: 'change' }],
+    // 检查项目及用药：只有初诊必选，复诊可以为空/删掉已停的药
+    checkItems: [{
+      validator: (rule, value, callback) => {
+        if (data.form.visitType === '2') {
+          callback()
+          return
+        }
+        const hasItems = (data.form.items || []).length > 0
+        if (!hasItems && !String(value || '').trim()) {
+          callback(new Error('请选择检查项目及用药（初诊必选）'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'change'
+    }]
   }
 })
 
@@ -1236,6 +1253,12 @@ function onCatChange(catId) {
   })
 }
 
+function onVisitTypeChange() {
+  nextTick(() => {
+    proxy.$refs["formRef"]?.clearValidate('checkItems')
+  })
+}
+
 function onFormBaseChange() {
   // 治疗基地变了，原来选的病房大概率不属于新基地，清掉重新选
   const ward = form.value.wardId ? wardStats.value.find(w => w.wardId === form.value.wardId) : null
@@ -1346,17 +1369,20 @@ function handleUpdate(row) {
 function submitForm() {
   proxy.$refs["formRef"].validate(valid => {
     if (valid) {
-      // 「检查项目及用药」只能从目录里选，不支持手写
+      // 「检查项目及用药」只能从目录里选，不支持手写；复诊可不选/删掉已停的药，初诊必选
+      const isRevisit = form.value.visitType === '2'
       const hasItems = (form.value.items || []).length > 0
-      if (form.value.diagnosisId == undefined) {
-        if (!hasItems) {
-          proxy.$modal.msgWarning('请点「选择检查项目及用药」从目录中选择，该栏不支持手写')
+      if (!isRevisit) {
+        if (form.value.diagnosisId == undefined) {
+          if (!hasItems) {
+            proxy.$modal.msgWarning('初诊请点「选择检查项目及用药」从目录中选择')
+            return
+          }
+        } else if (!hasItems && !form.value.checkItems) {
+          // 修改老记录时，原来那段手写文字允许保留；但不能把它清空后保存
+          proxy.$modal.msgWarning('初诊的检查项目及用药不能为空，请从目录重新选择')
           return
         }
-      } else if (!hasItems && !form.value.checkItems) {
-        // 修改老记录时，原来那段手写文字允许保留；但不能把它清空后保存
-        proxy.$modal.msgWarning('检查项目及用药不能为空，请从目录重新选择')
-        return
       }
       // 开了用药就必须有给药方案：没有时段，助理那边就没有打卡任务
       const drugs = drugRows.value
