@@ -136,11 +136,10 @@ public class CatMedicationCourseService
             }
             CatProfile cat = catProfileMapper.selectCatProfileById(prescription.getCatId());
             String catName = cat == null ? "该猫" : cat.getCatName();
-            String drugs = drugNames(prescription);
+            String plan = drugPlanText(prescription);
             String content = isNew
-                    ? "猫咪「" + catName + "」新增用药：" + drugs + "；共 " + prescription.getDays()
-                        + " 天，请按用药记录按时打卡。"
-                    : "猫咪「" + catName + "」的用药处方已调整：" + drugs + "，请按新的用药记录打卡。";
+                    ? "猫咪「" + catName + "」新增用药：" + plan + "，请按用药记录按时打卡。"
+                    : "猫咪「" + catName + "」的用药处方已调整：" + plan + "，请按新的用药记录打卡。";
             createIfAbsent(prescription.getCatId(), prescription, isNew ? TITLE_NEW : TITLE_ADJUST,
                     content, new Date(), cat);
         }
@@ -677,7 +676,11 @@ public class CatMedicationCourseService
         return prescription.getDays() == null || prescription.getDays() < 1 ? 1 : prescription.getDays();
     }
 
-    private String drugNames(CatPrescription prescription)
+    /**
+     * 处方用药方案文案：疗程天数以明细行为准（主表 days 只是表单默认值），
+     * 各药天数一致时写「速诺、甲硝唑 共 7 天」，不一致时逐药列出「速诺 7 天、甲硝唑 5 天」。
+     */
+    private String drugPlanText(CatPrescription prescription)
     {
         List<CatPrescriptionItem> items = prescription.getItems();
         if (items == null || items.isEmpty())
@@ -685,17 +688,42 @@ public class CatMedicationCourseService
             items = prescriptionMapper.selectItemsByPrescriptionId(prescription.getPrescriptionId());
         }
         List<String> names = new ArrayList<>();
+        List<String> perDrug = new ArrayList<>();
+        Integer commonDays = null;
+        boolean sameDays = true;
         if (items != null)
         {
             for (CatPrescriptionItem item : items)
             {
-                if (StringUtils.isNotEmpty(item.getDrugName()))
+                if (StringUtils.isEmpty(item.getDrugName()))
                 {
-                    names.add(item.getDrugName());
+                    continue;
+                }
+                String name = item.getDrugName().trim();
+                int days = item.getDays() != null && item.getDays() > 0 ? item.getDays() : safeDays(prescription);
+                names.add(name);
+                perDrug.add(name + " " + days + " 天");
+                if (commonDays == null)
+                {
+                    commonDays = days;
+                }
+                else if (commonDays != days)
+                {
+                    sameDays = false;
                 }
             }
         }
-        return names.isEmpty() ? "（未填药品）" : String.join("、", names);
+        if (names.isEmpty())
+        {
+            return "（未填药品）";
+        }
+        if (!sameDays)
+        {
+            return String.join("、", perDrug);
+        }
+        return names.size() == 1
+                ? names.get(0) + " " + commonDays + " 天"
+                : String.join("、", names) + " 各 " + commonDays + " 天";
     }
 
     private String cfgStr(String key, String def)

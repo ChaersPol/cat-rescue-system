@@ -56,12 +56,15 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "change"])
 
 const options = ref([])
-const loading = ref(false)
+const defaultLoading = ref(false)
+const searchLoading = ref(false)
+const loading = computed(() => defaultLoading.value || searchLoading.value)
 const loaded = ref(false)
 // 下拉默认展示最近 500 只；输入时走服务端 keyword 全库搜，档案超过 500 也不会漏
 let defaultOptions = []
 let searchKeyword = ''
-let reqSeq = 0
+let defaultSeq = 0
+let searchSeq = 0
 let searchTimer = null
 
 // 重名提示：名字相同的猫在下拉里标「重名」，并补上病房 + 状态方便区分
@@ -125,7 +128,7 @@ function buildLabel(item) {
 }
 
 function loadOptions(force) {
-  if (loading.value && !force) {
+  if (defaultLoading.value && !force) {
     return
   }
   if (!force && loaded.value && !isStale()) {
@@ -135,11 +138,11 @@ function loadOptions(force) {
     }
     return
   }
-  const seq = ++reqSeq
-  loading.value = true
+  const seq = ++defaultSeq
+  defaultLoading.value = true
   listCatProfile({ pageNum: 1, pageSize: 500 })
     .then(response => {
-      if (seq !== reqSeq) {
+      if (seq !== defaultSeq) {
         return
       }
       defaultOptions = response.rows || []
@@ -152,8 +155,8 @@ function loadOptions(force) {
       }
     })
     .finally(() => {
-      if (seq === reqSeq) {
-        loading.value = false
+      if (seq === defaultSeq) {
+        defaultLoading.value = false
       }
     })
 }
@@ -176,19 +179,19 @@ function handleRemoteSearch(query) {
     if (searchKeyword !== kw) {
       return
     }
-    const seq = ++reqSeq
-    loading.value = true
+    const seq = ++searchSeq
+    searchLoading.value = true
     listCatProfile({ pageNum: 1, pageSize: 100, keyword: kw })
       .then(response => {
-        if (seq !== reqSeq || searchKeyword !== kw) {
+        if (seq !== searchSeq || searchKeyword !== kw) {
           return
         }
         options.value = response.rows || []
         ensureSelectedPresent()
       })
       .finally(() => {
-        if (seq === reqSeq) {
-          loading.value = false
+        if (seq === searchSeq) {
+          searchLoading.value = false
         }
       })
   }, 250)
@@ -215,22 +218,17 @@ function ensureSelectedPresent() {
 
 function handleVisibleChange(visible) {
   if (visible) {
-    // 每次展开都检查一次：新增猫咪后立刻能选到，不用刷新页面
-    searchKeyword = ''
+    // 展开时只补拉过期的默认列表；不覆盖当前搜索结果（输入框里可能正带着搜索词）
     if (!loaded.value || isStale()) {
       loadOptions(true)
-    } else {
+    } else if (!searchKeyword) {
       options.value = defaultOptions
       ensureSelectedPresent()
     }
   } else {
-    // 收起后清掉搜索态，下次打开回到默认列表
+    // 收起后清掉搜索态；下次展开 Element 会带空词重新触发 remote-method 回到默认列表
     clearTimeout(searchTimer)
     searchKeyword = ''
-    if (loaded.value) {
-      options.value = defaultOptions
-      ensureSelectedPresent()
-    }
   }
 }
 

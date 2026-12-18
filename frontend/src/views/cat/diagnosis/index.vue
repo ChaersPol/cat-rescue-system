@@ -426,8 +426,8 @@
             <el-form-item label="药品">
                <span class="drug-plan-name">{{ drugPlanRow.itemName }}</span>
             </el-form-item>
-            <el-form-item label="剂量" required>
-               <el-input v-model="drugPlanRow.dosage" placeholder="必填，如 25mg/kg、0.5ml" maxlength="50" />
+            <el-form-item label="剂量">
+               <el-input v-model="drugPlanRow.dosage" placeholder="选填，如 25mg/kg、0.5ml" maxlength="50" />
                <div v-if="drugPlanRow.materialSpec" class="plan-spec-hint">规格参考：{{ drugPlanRow.materialSpec }}</div>
             </el-form-item>
             <el-form-item label="给药方式">
@@ -1366,11 +1366,6 @@ function submitForm() {
           proxy.$modal.msgWarning(`「${missing.map(d => d.itemName).join('、')}」还没设给药时段，请点「给药方案」设置`)
           return
         }
-        const noDosage = drugs.filter(d => !String(d.dosage || '').trim())
-        if (noDosage.length) {
-          proxy.$modal.msgWarning(`「${noDosage.map(d => d.itemName).join('、')}」没填剂量，请点「给药方案」补上`)
-          return
-        }
         if (!rxPlan.startDate) {
           proxy.$modal.msgWarning('请选择给药的开始日期')
           return
@@ -1549,10 +1544,6 @@ function saveDrugPlan() {
   }
   if (!drugPlanRow.periods.length) {
     proxy.$modal.msgWarning('请至少选一个给药时段，否则助理那边没有打卡任务')
-    return
-  }
-  if (!String(drugPlanRow.dosage || '').trim()) {
-    proxy.$modal.msgWarning('请填写剂量（如 25mg/kg、0.5ml），信息卡和用药打卡要显示规格')
     return
   }
   const interval = drugPlanRow.intervalMode === 'custom'

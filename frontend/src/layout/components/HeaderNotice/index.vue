@@ -39,15 +39,16 @@
 </template>
 
 <script setup>
+import { h } from 'vue'
 import { headerCatReminder, markReadCatReminder, markAllReadCatReminder } from '@/api/cat/reminder'
 import { ElNotification } from 'element-plus'
 
-/** 已经弹过的用药提醒 id，避免每 60 秒轮询都弹一次（只记在本次会话） */
+/** 已经弹过的用药提醒 id，避免轮询/刷新/重新登录时把旧提醒反复弹出来（记在本地浏览器） */
 const NOTIFIED_KEY = 'catMedReminderNotified'
 
 function readNotifiedIds() {
   try {
-    return new Set(JSON.parse(sessionStorage.getItem(NOTIFIED_KEY) || '[]'))
+    return new Set(JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]'))
   } catch (e) {
     return new Set()
   }
@@ -58,8 +59,10 @@ function notifyMedicationReminders(list) {
   const shown = readNotifiedIds()
   const fresh = (list || []).filter(n => n.reminderType === '用药' && n.status !== '1' && !shown.has(n.reminderId))
   if (!fresh.length) return
-  fresh.forEach(n => {
-    shown.add(n.reminderId)
+  fresh.forEach(n => shown.add(n.reminderId))
+  localStorage.setItem(NOTIFIED_KEY, JSON.stringify(Array.from(shown).slice(-200)))
+  if (fresh.length === 1) {
+    const n = fresh[0]
     const notify = ElNotification({
       title: n.title || '用药提醒',
       message: n.content || '',
@@ -70,8 +73,32 @@ function notifyMedicationReminders(list) {
         openReminder(n)
       }
     })
+    return
+  }
+  // 多条一起弹时合并成一张卡片，避免同时创建多张通知时按 0 高度叠加导致互相重叠
+  const notify = ElNotification({
+    title: `用药提醒（共 ${fresh.length} 条）`,
+    message: h(
+      'div',
+      { style: 'max-height: 260px; overflow-y: auto; line-height: 1.6;' },
+      fresh.map((n, index) =>
+        h(
+          'div',
+          { style: index ? 'margin-top: 8px; padding-top: 8px; border-top: 1px dashed #ebeef5;' : '' },
+          [
+            h('div', { style: 'font-size: 12px; font-weight: 600; color: #303133;' }, n.title || '用药提醒'),
+            h('div', { style: 'font-size: 12px; color: #606266; white-space: pre-wrap; word-break: break-word;' }, n.content || '')
+          ]
+        )
+      )
+    ),
+    type: 'warning',
+    duration: 10000,
+    onClick: () => {
+      notify.close()
+      router.push('/system/reminder')
+    }
   })
-  sessionStorage.setItem(NOTIFIED_KEY, JSON.stringify(Array.from(shown).slice(-200)))
 }
 
 const noticePopover = ref(null)
