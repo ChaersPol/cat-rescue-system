@@ -152,8 +152,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                   from cat_diagnosis d
                  where d.cat_id = p.cat_id and d.del_flag = '0'
                  order by d.visit_date desc, d.diagnosis_id desc limit 1) as diagnosis_text
-               <!-- 说明：用药栏（剂量/给药方式/时段）不在这里拼，改由接口层按「进行中处方 → 用药台账」
-                    两级取数组装，见 selectCardPrescriptionLines / selectCardMedicationLines -->
+               <!-- 说明：用药栏（剂量/给药方式/时段）不在这里拼，改由接口层只取进行中处方组装，
+                    见 selectCardPrescriptionLines -->
           from cat_profile p
           left join cat_base b on b.base_id = p.base_id
           left join cat_ward w on w.ward_id = p.ward_id
@@ -191,10 +191,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- ============ 信息卡「用药」栏 ============
-         分两级取数：
-           1. 有进行中处方（status=0）→ 按处方明细逐味药展示，带剂量、给药方式、时段；
-              数量/单位从同一诊断的明细快照取（单位已按物资统一，见 CatCheckItemMapper）。
-           2. 没有处方（老数据 / 只开单没开方）→ 回落用药台账，按药名归并。 -->
+         只取进行中处方（status=0）：按处方明细逐味药展示，带剂量、给药方式、时段；
+         数量/单位从同一诊断的明细快照取（单位已按物资统一，见 CatCheckItemMapper）。
+         没有进行中处方就留空，不再回落历史用药台账（避免停掉的药又显示回信息卡）。 -->
     <select id="selectCardPrescriptionLines" resultType="java.util.LinkedHashMap">
         select pc.cat_id          as catId,
                pc.prescription_id as prescriptionId,
@@ -224,20 +223,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and pc.cat_id in
         <foreach item="id" collection="catIds" open="(" separator="," close=")">#{id}</foreach>
          order by pc.cat_id, pc.prescription_id desc, pi.sort, pi.item_id
-    </select>
-
-    <select id="selectCardMedicationLines" resultType="java.util.LinkedHashMap">
-        select m.cat_id        as catId,
-               m.use_date      as useDate,
-               m.time_period   as timePeriod,
-               m.drug_name     as drugName,
-               m.dosage        as dosage,
-               m.administration as administration
-          from cat_medication m
-         where m.del_flag = '0'
-           and m.cat_id in
-        <foreach item="id" collection="catIds" open="(" separator="," close=")">#{id}</foreach>
-         order by m.cat_id, m.use_date desc, m.medication_id desc
     </select>
 
     <update id="updateArchived">

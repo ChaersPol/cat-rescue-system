@@ -585,11 +585,10 @@ public class CatProfileController extends BaseController
     }
 
     /**
-     * 信息卡「用药」栏文案：每味药一行，带剂量、给药方式、给药时段。
+     * 信息卡「用药」栏文案：只显示进行中的处方，每味药一行，带剂量、给药方式、给药时段。
      * <p>
-     * 取数分两级：优先「进行中的处方」（医生开的给药方案就存在这里，含早/中/晚），
-     * 没有处方（老数据、或只开单没开方）才回落到用药台账，按药名归并。
-     * 只拼日期+药名的老口径在卡面上看不出「一天几次、怎么吃」，护士照着卡片没法喂药。
+     * 没有进行中处方就留空，不再回退历史用药台账：处方停用/删除后，
+     * 已完成的打卡记录还保留作历史，回退台账会把停掉的药又显示回信息卡。
      */
     private Map<Long, String> buildCardMedicationText(Long[] catIds)
     {
@@ -620,72 +619,12 @@ public class CatProfileController extends BaseController
                                daysText(row.get("itemDays"), row.get("days"))));
         }
 
-        // 兜底：没有处方的猫，用最近用药台账按药名归并，时段合并成「早,晚」
-        Map<Long, Map<String, LedgerLine>> ledger = new HashMap<>();
-        for (Map<String, Object> row : catProfileMapper.selectCardMedicationLines(catIds))
-        {
-            Long catId = toLong(row.get("catId"));
-            String drug = text(row.get("drugName"));
-            if (catId == null || drug.isEmpty() || lines.containsKey(catId))
-            {
-                continue;
-            }
-            Map<String, LedgerLine> byDrug = ledger.computeIfAbsent(catId, k -> new java.util.LinkedHashMap<>());
-            LedgerLine line = byDrug.get(drug);
-            if (line == null)
-            {
-                line = new LedgerLine(drug, shortDate(row.get("useDate")), text(row.get("dosage")),
-                                      text(row.get("administration")));
-                byDrug.put(drug, line);
-            }
-            line.addPeriod(text(row.get("timePeriod")));
-        }
-        for (Map.Entry<Long, Map<String, LedgerLine>> e : ledger.entrySet())
-        {
-            List<String> list = new ArrayList<>();
-            for (LedgerLine line : e.getValue().values())
-            {
-                list.add(line.render());
-            }
-            lines.put(e.getKey(), list);
-        }
         Map<Long, String> result = new HashMap<>();
         for (Map.Entry<Long, List<String>> e : lines.entrySet())
         {
             result.put(e.getKey(), String.join("\n", e.getValue()));
         }
         return result;
-    }
-
-    /** 用药台账归并用的一行：同一天早/晚各一条记录，要合并成「早,晚」一行 */
-    private static class LedgerLine
-    {
-        private final String drug;
-        private final String date;
-        private final String dosage;
-        private final String administration;
-        private final List<String> periods = new ArrayList<>();
-
-        LedgerLine(String drug, String date, String dosage, String administration)
-        {
-            this.drug = drug;
-            this.date = date;
-            this.dosage = dosage;
-            this.administration = administration;
-        }
-
-        void addPeriod(String period)
-        {
-            if (period != null && !period.isEmpty() && !periods.contains(period))
-            {
-                periods.add(period);
-            }
-        }
-
-        String render()
-        {
-            return joinLine(date, drug, dosageText(dosage), administration, String.join(",", periods));
-        }
     }
 
     /** 把非空片段用空格连成一行，中间不留空档 */
@@ -745,17 +684,6 @@ public class CatProfileController extends BaseController
         {
             return "";
         }
-    }
-
-    private String shortDate(Object date)
-    {
-        if (date == null)
-        {
-            return "";
-        }
-        String s = String.valueOf(date);
-        // java.sql.Date 的 toString 就是 yyyy-MM-dd，取月-日
-        return s.length() >= 10 ? s.substring(5, 10) : s;
     }
 
     private String text(Object value)
