@@ -89,6 +89,53 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
     }
 
     @Override
+    public List<CatPrescription> selectActiveWithItems(Long catId)
+    {
+        List<CatPrescription> list = prescriptionMapper.selectActiveByCatId(catId);
+        if (list != null)
+        {
+            for (CatPrescription rx : list)
+            {
+                rx.setItems(prescriptionMapper.selectItemsByPrescriptionId(rx.getPrescriptionId()));
+            }
+        }
+        return list;
+    }
+
+    @Override
+    @Transactional
+    public void stopOtherActivePrescriptions(Long catId, Long keepPrescriptionId)
+    {
+        if (catId == null)
+        {
+            return;
+        }
+        List<CatPrescription> active = prescriptionMapper.selectActiveByCatId(catId);
+        if (active == null || active.isEmpty())
+        {
+            return;
+        }
+        for (CatPrescription old : active)
+        {
+            if (keepPrescriptionId != null && keepPrescriptionId.equals(old.getPrescriptionId()))
+            {
+                continue;
+            }
+            medicationMapper.deleteUnfinishedByPrescriptionAll(old.getPrescriptionId());
+            CatPrescription update = new CatPrescription();
+            update.setPrescriptionId(old.getPrescriptionId());
+            update.setStatus(STATUS_STOPPED);
+            update.setUpdateBy(SecurityUtils.getUsername());
+            prescriptionMapper.updateCatPrescription(update);
+            courseService.onPrescriptionStopped(old.getPrescriptionId());
+            CatPrescription logTarget = new CatPrescription();
+            logTarget.setPrescriptionId(old.getPrescriptionId());
+            logTarget.setCatId(old.getCatId());
+            writeLog(logTarget, "停用", "复诊采用新用药方案：旧处方自动停用，未执行的用药明细已清除（已完成打卡保留）");
+        }
+    }
+
+    @Override
     @Transactional
     public Long saveCatPrescription(CatPrescription prescription)
     {
@@ -96,9 +143,9 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         validate(prescription);
 
         LocalDate today = LocalDate.now();
-        LocalDate start = toLocalDate(prescription.getStartDate());
-        // 昨天的药不能今天补录：生成范围一律从「今天」和「开始日期」里取晚的那个
-        LocalDate from = start.isAfter(today) ? start : today;
+        // 昨天的药不能今天补录：一律只生成今天及以后的用药记录。
+        // 每味药自己的开始日期在 expand 里单独判断（明天开始的药从明天起排）。
+        LocalDate from = today;
 
         if (prescription.getPrescriptionId() == null)
         {
@@ -308,11 +355,14 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
         {
             return;
         }
-        LocalDate start = toLocalDate(prescription.getStartDate());
+        LocalDate rxStart = toLocalDate(prescription.getStartDate());
         int rxDays = prescription.getDays() == null ? 1 : prescription.getDays();
         String operator = SecurityUtils.getUsername();
         for (CatPrescriptionItem item : items)
         {
+            // 每味药可以单独设开始日期（复诊沿用的旧药保留原开始日期）；
+            // 没单独设就跟随处方上的给药计划开始日期
+            LocalDate start = item.getStartDate() != null ? toLocalDate(item.getStartDate()) : rxStart;
             List<String> periods = item.periodList();
             if (periods.isEmpty())
             {
@@ -446,6 +496,14 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
             {
                 line.append(" 连用").append(item.getDays()).append("天");
             }
+            if (item.getStartDate() != null)
+            {
+                line.append(" ").append(fmt(item.getStartDate())).append("起");
+            }
+            if (item.getPriorDays() != null)
+            {
+                line.append("（原").append(item.getPriorDays()).append("天续方）");
+            }
             lines.add(line.toString());
         }
         return String.join("、", lines);
@@ -467,6 +525,10 @@ public class CatPrescriptionServiceImpl implements ICatPrescriptionService
 
     private LocalDate toLocalDate(Date date)
     {
+        if (date instanceof java.sql.Date)
+        {
+            return ((java.sql.Date) date).toLocalDate();
+        }
         return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 

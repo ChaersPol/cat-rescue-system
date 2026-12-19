@@ -44,6 +44,14 @@ export function getDiagnosisCatInfo(catId) {
   })
 }
 
+// 复诊选猫后的弹窗：当前还在吃的药 + 上次诊断开的药
+export function getPreviousMedications(catId) {
+  return request({
+    url: '/cat/diagnosis/previousMeds/' + catId,
+    method: 'get'
+  })
+}
+
 // 接诊医生候选（「医生」角色的账号）
 export function listDiagnosisDoctorOptions() {
   return request({

@@ -179,9 +179,10 @@ public class CatMedicationCourseService
             {
                 continue;
             }
-            LocalDate start = toLocalDate(prescription.getStartDate());
             for (CatPrescriptionItem item : items)
             {
+                LocalDate start = item.getStartDate() != null
+                        ? toLocalDate(item.getStartDate()) : toLocalDate(prescription.getStartDate());
                 int days = item.getDays() != null && item.getDays() > 0 ? item.getDays() : safeDays(prescription);
                 int interval = item.getIntervalDays() == null || item.getIntervalDays() < 1 ? 1 : item.getIntervalDays();
                 // 最后一个用药日：按间隔对齐（每 3 天一次就是第 1、4、7… 天）
@@ -247,7 +248,9 @@ public class CatMedicationCourseService
                         // 天数累加，第31天显示「第31天/共60天」；换药/断药/改间隔自然断开
                         List<Map<String, Object>> chain = chainCache.computeIfAbsent(drug + "|" + interval,
                                 k -> loadDrugChain(rx.getCatId(), drug));
-                        CourseSpan span = buildSpan(chain, rx.getPrescriptionId(), rx.getStartDate(), days, interval);
+                        // 每味药可单独设开始日期（复诊沿用的药保留原开始日期），进度从自己的开始日算
+                        Date drugStart = itemStartDate(rx, drug);
+                        CourseSpan span = buildSpan(chain, rx.getPrescriptionId(), drugStart, days, interval);
                         int totalDays = span.totalDays > 0 ? span.totalDays : days;
                         plan.append("（共").append(totalDays).append("天）");
                         CourseProgress progress = courseProgress(span, totalDays, interval, detail.getUseDate());
@@ -473,6 +476,16 @@ public class CatMedicationCourseService
             return item.getDays();
         }
         return safeDays(rx);
+    }
+
+    private Date itemStartDate(CatPrescription rx, String drug)
+    {
+        CatPrescriptionItem item = findItem(rx, drug);
+        if (item != null && item.getStartDate() != null)
+        {
+            return item.getStartDate();
+        }
+        return rx.getStartDate();
     }
 
     private int itemInterval(CatPrescription rx, String drug)

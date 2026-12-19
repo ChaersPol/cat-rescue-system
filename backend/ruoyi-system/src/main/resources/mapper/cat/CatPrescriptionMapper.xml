@@ -29,6 +29,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="timePeriods" column="time_periods" />
         <result property="days" column="days" />
         <result property="intervalDays" column="interval_days" />
+        <result property="startDate" column="start_date" />
+        <result property="priorDays" column="prior_days" />
         <result property="usageNote" column="usage_note" />
         <result property="sort" column="sort" />
         <result property="materialId" column="material_id" />
@@ -105,23 +107,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <select id="selectItemsByPrescriptionId" parameterType="Long" resultMap="CatPrescriptionItemResult">
-        select item_id, prescription_id, drug_name, dosage, administration, time_periods, days, interval_days, usage_note, sort,
+        select item_id, prescription_id, drug_name, dosage, administration, time_periods, days, interval_days,
+               start_date, prior_days, usage_note, sort,
                material_id, material_name, stock_qty
           from cat_prescription_item
          where prescription_id = #{prescriptionId}
          order by sort, item_id
     </select>
 
+    <!-- 这只猫当前所有进行中的处方（复诊弹窗看「当前还在吃的药」、保存新处方时自动停旧处方） -->
+    <select id="selectActiveByCatId" parameterType="Long" resultMap="CatPrescriptionResult">
+        <include refid="selectCatPrescriptionVo"/>
+         where cat_id = #{catId} and status = '0' and del_flag = '0'
+         order by prescription_id
+    </select>
+
     <!-- 定时任务兜底：进行中的处方（疗程结束提醒不依赖打卡是否点了） -->
     <select id="selectActiveForCourseReminder" resultMap="CatPrescriptionResult">
         <include refid="selectCatPrescriptionVo"/>
-        where status = '0' and del_flag = '0' and start_date &lt;= #{date}
+        where status = '0' and del_flag = '0'
+          and (start_date &lt;= #{date}
+               or exists (select 1 from cat_prescription_item pi
+                           where pi.prescription_id = cat_prescription.prescription_id
+                             and pi.start_date &lt;= #{date}))
         order by prescription_id
     </select>
 
-    <!-- 同一只猫、同一个药名的进行中处方：长期药续方后要按处方链累计疗程 -->
+    <!-- 同一只猫、同一个药名的进行中处方：长期药续方后要按处方链累计疗程；
+         每味药可单独设开始日期，所以优先取明细上的 start_date -->
     <select id="selectDrugCourseList" resultType="java.util.LinkedHashMap">
-        select p.prescription_id as prescriptionId, p.start_date as startDate,
+        select p.prescription_id as prescriptionId,
+               coalesce(pi.start_date, p.start_date) as startDate,
                pi.days as days, pi.interval_days as intervalDays
           from cat_prescription p
           join cat_prescription_item pi on pi.prescription_id = p.prescription_id
@@ -129,17 +145,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and p.del_flag = '0'
            and p.status = '0'
            and pi.drug_name = #{drugName}
-         order by p.start_date, p.prescription_id
+         order by coalesce(pi.start_date, p.start_date), p.prescription_id
     </select>
 
     <insert id="batchInsertItems">
         insert into cat_prescription_item
-            (prescription_id, drug_name, dosage, administration, time_periods, days, interval_days, usage_note, sort,
-             material_id, material_name, stock_qty)
+            (prescription_id, drug_name, dosage, administration, time_periods, days, interval_days,
+             start_date, prior_days, usage_note, sort, material_id, material_name, stock_qty)
         values
         <foreach item="item" collection="list" separator=",">
             (#{item.prescriptionId}, #{item.drugName}, #{item.dosage}, #{item.administration},
-             #{item.timePeriods}, #{item.days}, #{item.intervalDays}, #{item.usageNote}, #{item.sort},
+             #{item.timePeriods}, #{item.days}, #{item.intervalDays},
+             #{item.startDate}, #{item.priorDays}, #{item.usageNote}, #{item.sort},
              #{item.materialId}, #{item.materialName}, #{item.stockQty})
         </foreach>
     </insert>

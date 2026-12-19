@@ -16,6 +16,9 @@ public interface ICatDiagnosisService
 
     public List<CatDiagnosis> selectCatDiagnosisList(CatDiagnosis diagnosisId);
 
+    /** 复诊弹窗用：当前还在吃的药 + 上次诊断开的药 */
+    public Map<String, Object> selectPreviousMeds(Long catId);
+
     /** 按猫合并的诊断概览（一只猫一行，含就诊次数与最近一次诊断） */
     public List<CatDiagnosisSummary> selectCatDiagnosisSummaryList(CatDiagnosis diagnosisId);
 

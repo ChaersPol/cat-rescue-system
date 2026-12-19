@@ -611,9 +611,11 @@ public class CatProfileController extends BaseController
             }
             drugs.add(drug);
             lines.computeIfAbsent(catId, k -> new ArrayList<>())
+                 // 药名前标出每味药自己的开始用药时间，避免和上方病情日期混成同一天
                  // 只写医生填的剂量：库存扣减量（×0.4ml）是内部数据，卡片上不体现
                  // 末尾带疗程天数，护理人员一眼知道还要吃几天
-                 .add(joinLine(drug, dosageText(text(row.get("dosage"))),
+                 .add(joinLine(startText(row.get("itemStartDate"), row.get("startDate")),
+                               drug, dosageText(text(row.get("dosage"))),
                                text(row.get("administration")), text(row.get("periods")),
                                intervalText(row.get("intervalDays")),
                                daysText(row.get("itemDays"), row.get("days"))));
@@ -644,6 +646,26 @@ public class CatProfileController extends BaseController
             sb.append(p);
         }
         return sb.toString();
+    }
+
+    /** 用药开始日期：每味药单独设过就用自己的，没设用处方开始日期，显示成「12-01起」 */
+    private static String startText(Object itemStart, Object rxStart)
+    {
+        Object d = itemStart != null ? itemStart : rxStart;
+        if (d == null)
+        {
+            return "";
+        }
+        String s = String.valueOf(d).trim();
+        if (s.isEmpty())
+        {
+            return "";
+        }
+        if (s.length() >= 10)
+        {
+            s = s.substring(5, 10);
+        }
+        return s + "起";
     }
 
     /** 剂量原样输出：医生写什么卡片就显示什么，不加「每次」前缀（一天两次时单次量并不固定） */

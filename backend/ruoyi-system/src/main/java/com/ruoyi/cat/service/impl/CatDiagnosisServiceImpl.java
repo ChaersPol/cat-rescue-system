@@ -1,6 +1,8 @@
 package com.ruoyi.cat.service.impl;
 
 import java.math.BigDecimal;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -140,6 +142,124 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
     public List<CatDiagnosis> selectCatDiagnosisList(CatDiagnosis diagnosisId)
     {
         return diagnosisIdMapper.selectCatDiagnosisList(diagnosisId);
+    }
+
+    @Override
+    public Map<String, Object> selectPreviousMeds(Long catId)
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> activeDrugs = new ArrayList<>();
+        if (catId != null)
+        {
+            List<CatPrescription> active = prescriptionService.selectActiveWithItems(catId);
+            if (active != null)
+            {
+                for (CatPrescription rx : active)
+                {
+                    if (rx.getItems() != null)
+                    {
+                        for (CatPrescriptionItem item : rx.getItems())
+                        {
+                            activeDrugs.add(toDrugMap(rx, item));
+                        }
+                    }
+                }
+            }
+        }
+        result.put("activeDrugs", activeDrugs);
+
+        // 最近一次诊断（按就诊日期倒序，日期相同取 id 大的），带出当时开的药
+        CatDiagnosis query = new CatDiagnosis();
+        query.setCatId(catId);
+        List<CatDiagnosis> all = catId == null ? null : diagnosisIdMapper.selectCatDiagnosisList(query);
+        CatDiagnosis last = null;
+        if (all != null)
+        {
+            for (CatDiagnosis d : all)
+            {
+                if (last == null)
+                {
+                    last = d;
+                    continue;
+                }
+                Date dt = d.getVisitDate();
+                Date lt = last.getVisitDate();
+                if (dt != null && (lt == null || dt.after(lt))
+                        || dt != null && lt != null && dt.equals(lt)
+                        && d.getDiagnosisId() != null && last.getDiagnosisId() != null
+                        && d.getDiagnosisId() > last.getDiagnosisId())
+                {
+                    last = d;
+                }
+                else if (dt == null && lt == null && d.getDiagnosisId() != null
+                        && last.getDiagnosisId() != null && d.getDiagnosisId() > last.getDiagnosisId())
+                {
+                    last = d;
+                }
+            }
+        }
+        Map<String, Object> lastMap = null;
+        if (last != null)
+        {
+            lastMap = new LinkedHashMap<>();
+            lastMap.put("diagnosisId", last.getDiagnosisId());
+            lastMap.put("visitDate", last.getVisitDate() == null ? "" : fmtDate(last.getVisitDate()));
+            lastMap.put("visitType", last.getVisitType());
+            lastMap.put("diagnosisResult", last.getDiagnosisResult());
+            lastMap.put("checkItems", last.getCheckItems());
+            CatPrescription rx = prescriptionService.selectByDiagnosisId(last.getDiagnosisId());
+            List<Map<String, Object>> lastDrugs = new ArrayList<>();
+            if (rx != null)
+            {
+                lastMap.put("prescriptionId", rx.getPrescriptionId());
+                if (rx.getItems() != null)
+                {
+                    for (CatPrescriptionItem item : rx.getItems())
+                    {
+                        lastDrugs.add(toDrugMap(rx, item));
+                    }
+                }
+            }
+            lastMap.put("drugs", lastDrugs);
+        }
+        result.put("lastDiagnosis", lastMap);
+        return result;
+    }
+
+    /** 弹窗里一行药的展示/沿用数据 */
+    private Map<String, Object> toDrugMap(CatPrescription rx, CatPrescriptionItem item)
+    {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("prescriptionId", rx.getPrescriptionId());
+        m.put("diagnosisId", rx.getDiagnosisId());
+        m.put("drugName", item.getDrugName());
+        m.put("dosage", item.getDosage());
+        m.put("administration", item.getAdministration());
+        m.put("periods", item.periodList());
+        int rxDays = rx.getDays() == null || rx.getDays() < 1 ? 1 : rx.getDays();
+        m.put("days", item.getDays() != null && item.getDays() > 0 ? item.getDays() : rxDays);
+        m.put("intervalDays", item.getIntervalDays() == null || item.getIntervalDays() < 1 ? 1 : item.getIntervalDays());
+        Date start = item.getStartDate() != null ? item.getStartDate() : rx.getStartDate();
+        m.put("startDate", start == null ? "" : fmtDate(start));
+        m.put("priorDays", item.getPriorDays());
+        m.put("usageNote", item.getUsageNote());
+        m.put("materialId", item.getMaterialId());
+        m.put("materialName", item.getMaterialName());
+        m.put("stockQty", item.getStockQty());
+        return m;
+    }
+
+    private String fmtDate(Date date)
+    {
+        if (date == null)
+        {
+            return "";
+        }
+        if (date instanceof java.sql.Date)
+        {
+            return date.toString();
+        }
+        return new SimpleDateFormat("yyyy-MM-dd").format(date);
     }
 
     @Override
@@ -370,6 +490,12 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         int rows = diagnosisIdMapper.insertCatDiagnosis(diagnosisId);
         // 开单：写明细 + 自动出库扣库存 + 写对应台账（开了处方的话，用药台账交给处方展开）
         saveItems(diagnosisId);
+        // 复诊：选中的药由新处方接续，没选中的视为停掉。
+        // 必须在展开新处方之前先停旧处方，否则同药同时段会因旧任务还在而被当成重复跳过
+        if (VISIT_REVISIT.equals(diagnosisId.getVisitType()))
+        {
+            prescriptionService.stopOtherActivePrescriptions(diagnosisId.getCatId(), null);
+        }
         // 处方保存成功后按「天 × 时段 × 药」展开成用药记录，助理照着打卡
         savePrescription(diagnosisId);
         return rows;    }
@@ -390,15 +516,19 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
             // 老记录只有手写的一段文字、没有明细：只要不去改它，就原样保留，不阻断其他字段的修改
             itemsTouched = false;
         }
+        String visitType = diagnosisId.getVisitType();
+        if (StringUtils.isEmpty(visitType) && diagnosisId.getDiagnosisId() != null)
+        {
+            CatDiagnosis old = diagnosisIdMapper.selectCatDiagnosisById(diagnosisId.getDiagnosisId());
+            visitType = old == null ? null : old.getVisitType();
+            if (diagnosisId.getCatId() == null && old != null)
+            {
+                diagnosisId.setCatId(old.getCatId());
+            }
+        }
         if (itemsTouched)
         {
             // 复诊允许把检查/用药全部删掉（停药后清空），初诊仍必须至少选一项
-            String visitType = diagnosisId.getVisitType();
-            if (StringUtils.isEmpty(visitType) && diagnosisId.getDiagnosisId() != null)
-            {
-                CatDiagnosis old = diagnosisIdMapper.selectCatDiagnosisById(diagnosisId.getDiagnosisId());
-                visitType = old == null ? null : old.getVisitType();
-            }
             prepareItems(diagnosisId, VISIT_REVISIT.equals(visitType));
         }
         int rows = diagnosisIdMapper.updateCatDiagnosis(diagnosisId);
@@ -415,6 +545,15 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         }
         if (diagnosisId.getDiagnosisId() != null)
         {
+            if (VISIT_REVISIT.equals(visitType) && itemsTouched
+                    && diagnosisId.getCatId() != null
+                    && (hasPrescription(diagnosisId) || !hasDrugItem(diagnosisId)))
+            {
+                // 复诊改方：选中的药由新处方接续，没选中的旧药（或清空用药）视为停掉
+                Long keepId = hasPrescription(diagnosisId) && diagnosisId.getPrescription() != null
+                        ? diagnosisId.getPrescription().getPrescriptionId() : null;
+                prescriptionService.stopOtherActivePrescriptions(diagnosisId.getCatId(), keepId);
+            }
             if (hasPrescription(diagnosisId))
             {
                 savePrescription(diagnosisId);
@@ -553,6 +692,15 @@ public class CatDiagnosisServiceImpl implements ICatDiagnosisService
         CatPrescription prescription = diagnosis.getPrescription();
         int rxDays = prescription.getDays() == null || prescription.getDays() < 1 ? 1 : prescription.getDays();
         int days = pi.getDays() != null && pi.getDays() > 0 ? pi.getDays() : rxDays;
+        // 复诊沿用的旧药：days 是续开后的总天数，费用只算本次新增的追加天数，不重复收原疗程
+        if (pi.getPriorDays() != null)
+        {
+            days = Math.max(0, days - pi.getPriorDays());
+            if (days <= 0)
+            {
+                return BigDecimal.ZERO;
+            }
+        }
         int interval = pi.getIntervalDays() == null || pi.getIntervalDays() < 1 ? 1 : pi.getIntervalDays();
         int doseDays = (days - 1) / interval + 1;
         return qty.multiply(BigDecimal.valueOf((long) periods * doseDays));

@@ -15,6 +15,9 @@ public interface CatPrescriptionMapper
 {
     CatPrescription selectCatPrescriptionById(Long prescriptionId);
 
+    /** 这只猫当前进行中的处方列表 */
+    List<CatPrescription> selectActiveByCatId(Long catId);
+
     /** 按诊断单取处方（一次诊断最多一张处方，编辑诊断时回显用） */
     CatPrescription selectByDiagnosisId(Long diagnosisId);
 

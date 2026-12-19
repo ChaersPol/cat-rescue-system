@@ -367,6 +367,13 @@
                      <el-icon><ArrowRight /></el-icon>
                   </span>
                </div>
+               <!-- 复诊可查看当前用药与上次诊断开的药，并一键沿用 -->
+               <div class="prev-meds-bar" v-if="form.catId">
+                  <el-button link type="primary" icon="View" @click="openPreviousMeds(form.catId)">
+                     查看当前/上次用药
+                  </el-button>
+                  <span class="prev-meds-hint">复诊可一键沿用当前还在吃的药</span>
+               </div>
                <div class="form-tip warn" v-if="isLegacyItems">
                   上面是历史记录里的手写内容，仅原样保留；要调整请点一下重新选
                </div>
@@ -454,12 +461,23 @@
                   <span class="plan-days-hint">每隔 N 天用一次，第 1 天算起</span>
                </div>
             </el-form-item>
+            <!-- 每味药可单独设开始日期：比如有的今天吃、有的明天吃；留空跟随上方给药计划 -->
+            <el-form-item label="开始日期">
+               <div class="plan-days">
+                  <el-date-picker v-model="drugPlanRow.startDate" type="date" value-format="YYYY-MM-DD"
+                     size="small" placeholder="跟随给药计划" clearable style="width: 150px" />
+                  <span class="plan-days-hint">留空 = 跟随给药计划 {{ rxPlan.startDate }} 起</span>
+               </div>
+            </el-form-item>
             <!-- 一次就诊几种药疗程常不一样：留空就跟上面给药计划走，填了就按这味药自己的天数排 -->
             <el-form-item label="连用天数">
                <div class="plan-days">
                   <el-input-number v-model="drugPlanRow.days" :min="1" :max="60" :value-on-clear="null"
                      size="small" controls-position="right" style="width: 128px" placeholder="默认" />
-                  <span class="plan-days-hint">留空 = 跟随给药计划的 {{ rxPlan.days }} 天</span>
+                  <span class="plan-days-hint" v-if="drugPlanRow.priorDays != null">
+                     续方：原疗程 {{ drugPlanRow.priorDays }} 天，共 {{ drugPlanRow.days || 0 }} 天（本次追加 {{ Math.max(0, Number(drugPlanRow.days || 0) - Number(drugPlanRow.priorDays)) }} 天）
+                  </span>
+                  <span class="plan-days-hint" v-else>留空 = 跟随给药计划的 {{ rxPlan.days }} 天</span>
                </div>
             </el-form-item>
          </el-form>
@@ -467,6 +485,71 @@
          <template #footer>
             <div class="dialog-footer">
                <el-button type="primary" @click="saveDrugPlan">确 定</el-button>
+            </div>
+         </template>
+      </el-dialog>
+      <!-- 复诊弹窗：当前还在吃的药 + 上次诊断开的药，可勾选后一键带入本次用药 -->
+      <el-dialog title="当前/上次用药" v-model="prevMedsOpen" :width="isNarrow ? '94%' : '640px'" append-to-body>
+         <div v-loading="prevMedsLoading" class="prev-meds-body">
+            <div class="prev-section">
+               <div class="prev-section-title">
+                  <span>当前还在吃的药</span>
+                  <span class="prev-count">{{ prevActiveDrugs.length ? prevActiveDrugs.length + ' 味' : '' }}</span>
+               </div>
+               <div v-if="!prevActiveDrugs.length" class="prev-empty">目前没有进行中的用药</div>
+               <div v-for="d in prevActiveDrugs" :key="'a-' + d.prescriptionId + '-' + d.drugName" class="prev-drug-row">
+                  <el-checkbox v-model="prevSelected[activeKey(d)].checked" />
+                  <div class="prev-drug-main">
+                     <div class="prev-drug-head">
+                        <span class="prev-drug-name">{{ d.drugName }}</span>
+                        <span class="prev-drug-meta">{{ prevPlanText(d) }} · 共 {{ d.days }} 天</span>
+                     </div>
+                     <div class="prev-drug-extra">
+                        <span>开始 {{ d.startDate || '—' }}，本次追加</span>
+                        <el-input-number v-model="prevSelected[activeKey(d)].addDays" :min="0" :max="Math.max(0, 60 - Number(d.days || 0))"
+                           size="small" controls-position="right" style="width: 96px" />
+                        <span class="prev-drug-hint">天（0 = 继续原疗程；追加后共 {{ Number(d.days || 0) + Number(prevSelected[activeKey(d)].addDays || 0) }} 天）</span>
+                     </div>
+                  </div>
+               </div>
+            </div>
+            <div class="prev-section" v-if="prevLastDiagnosis">
+               <div class="prev-section-title">
+                  <span>上次诊断开的药</span>
+                  <span class="prev-count">{{ prevLastDiagnosis.visitDate }}<template v-if="prevLastDiagnosis.diagnosisResult"> · {{ prevLastDiagnosis.diagnosisResult }}</template></span>
+               </div>
+               <div v-if="!(prevLastDiagnosis.drugs || []).length" class="prev-empty">上次诊断没有开药</div>
+               <div v-for="d in prevLastDiagnosis.drugs" :key="'l-' + (d.prescriptionId || 0) + '-' + d.drugName" class="prev-drug-row">
+                  <template v-if="isDrugActive(d.drugName)">
+                     <el-checkbox :model-value="true" disabled />
+                     <div class="prev-drug-main">
+                        <div class="prev-drug-head">
+                           <span class="prev-drug-name">{{ d.drugName }}</span>
+                           <el-tag size="small" type="success" effect="plain">当前在用，随上方沿用</el-tag>
+                        </div>
+                        <div class="prev-drug-meta">{{ prevPlanText(d) }} · 共 {{ d.days }} 天</div>
+                     </div>
+                  </template>
+                  <template v-else>
+                     <el-checkbox v-model="prevSelected[lastKey(d)].checked" />
+                     <div class="prev-drug-main">
+                        <div class="prev-drug-head">
+                           <span class="prev-drug-name">{{ d.drugName }}</span>
+                           <el-tag size="small" type="info" effect="plain">已停用/已结束，勾选后从今天重新开始</el-tag>
+                        </div>
+                        <div class="prev-drug-meta">{{ prevPlanText(d) }} · 共 {{ d.days }} 天</div>
+                     </div>
+                  </template>
+               </div>
+            </div>
+         </div>
+         <template #footer>
+            <div class="prev-footer">
+               <el-checkbox v-model="prevSelectAll" :indeterminate="prevIndeterminate">全选可沿用药品</el-checkbox>
+               <div>
+                  <el-button @click="prevMedsOpen = false">关闭</el-button>
+                  <el-button type="primary" @click="confirmCarryPrevious">带入本次用药（{{ prevSelectedCount }}）</el-button>
+               </div>
             </div>
          </template>
       </el-dialog>
@@ -623,7 +706,7 @@ import { useCatCache, useBaseCache, useWardCache, formatCatLabel } from "@/utils
 import { onlyDecimal, weightToInput, weightToStore, weightText } from '@/utils/weight'
 import { getDeleteImpact } from "@/api/cat/deleteImpact"
 import { deleteWithImpact } from "@/utils/deleteConfirm"
-import { listCatDiagnosis, listCatDiagnosisSummary, getCatDiagnosis, delCatDiagnosis, addCatDiagnosis, updateCatDiagnosis, correctCatDiagnosis, getDiagnosisStat, listDiagnosisWardStats, getDiagnosisCatInfo, listDiagnosisDoctorOptions } from "@/api/cat/diagnosis"
+import { listCatDiagnosis, listCatDiagnosisSummary, getCatDiagnosis, delCatDiagnosis, addCatDiagnosis, updateCatDiagnosis, correctCatDiagnosis, getDiagnosisStat, listDiagnosisWardStats, getDiagnosisCatInfo, getPreviousMedications, listDiagnosisDoctorOptions } from "@/api/cat/diagnosis"
 import { listCatCheckItem } from "@/api/cat/checkitem"
 import { useFormDraft } from "@/utils/formDraft"
 import useUserStore from "@/store/modules/user"
@@ -767,7 +850,7 @@ function collectLeaves(nodes, out = []) {
 
 function loadCatalog() {
   catalogLoading.value = true
-  listCatCheckItem({ status: '0' })
+  return listCatCheckItem({ status: '0' })
     .then(res => {
       catalogTree.value = proxy.handleTree(res.data || [], 'itemId', 'parentId')
       catalogLeaves.value = collectLeaves(catalogTree.value)
@@ -816,7 +899,12 @@ function courseMultiplier(item) {
   if (String(item.itemType) !== '2') return 1
   const periods = Array.isArray(item.periods) ? item.periods.length : 0
   const perDay = periods || 1
-  const days = Number(item.days || rxPlan.days || 1)
+  let days = Number(item.days || rxPlan.days || 1)
+  // 复诊沿用的旧药：days 是续开后的总天数，只按本次追加的天数计费，不重复收原疗程
+  if (item.priorDays !== null && item.priorDays !== undefined) {
+    days = Math.max(0, days - Number(item.priorDays || 0))
+    if (days <= 0) return 0
+  }
   const interval = Math.max(1, Number(item.intervalDays || 1))
   const doseDays = Math.floor((days - 1) / interval) + 1
   return perDay * Math.max(1, doseDays)
@@ -852,7 +940,9 @@ function pickItem(row) {
     periods: isDrug ? DRUG_DEFAULT.periods() : undefined,
     // 新选的药先跟随处方默认天数，需要单独设再去「给药方案」里填
     days: isDrug ? null : undefined,
-    intervalDays: isDrug ? 1 : undefined
+    intervalDays: isDrug ? 1 : undefined,
+    startDate: isDrug ? null : undefined,
+    priorDays: isDrug ? null : undefined
   })
 }
 
@@ -898,7 +988,9 @@ function openItemPicker() {
       quantity: Number(item.quantity || 1),
       dosage: item.dosage,
       administration: isDrug ? (item.administration || DRUG_DEFAULT.administration) : undefined,
-      periods: isDrug ? [...(item.periods || DRUG_DEFAULT.periods())] : undefined
+      periods: isDrug ? [...(item.periods || DRUG_DEFAULT.periods())] : undefined,
+      startDate: isDrug ? (item.startDate || null) : undefined,
+      priorDays: isDrug && item.priorDays !== null && item.priorDays !== undefined ? Number(item.priorDays) : undefined
     }
   })
   itemKeyword.value = ''
@@ -937,7 +1029,9 @@ function confirmPick() {
       periods: isDrug ? [...(item.periods || [])] : undefined,
       // 别漏：选药弹窗确认后如果不带 days，单独设过的天数会被清成默认
       days: isDrug ? (item.days || null) : undefined,
-      intervalDays: isDrug ? (item.intervalDays || 1) : undefined
+      intervalDays: isDrug ? (item.intervalDays || 1) : undefined,
+      startDate: isDrug ? (item.startDate || null) : undefined,
+      priorDays: isDrug && item.priorDays !== null && item.priorDays !== undefined ? Number(item.priorDays) : undefined
     }
   })
   syncCheckItemsText()
@@ -1225,6 +1319,10 @@ function reset() {
   rxPlan.days = 1
   drugPlanOpen.value = false
   drugPlanTarget = null
+  prevMedsOpen.value = false
+  prevActiveDrugs.value = []
+  prevLastDiagnosis.value = null
+  prevSelected.value = {}
   visitTypeHint.value = ''
   proxy.clearFormValidate("formRef")
 }
@@ -1250,6 +1348,10 @@ function onCatChange(catId) {
     // 病房必须属于所选治疗基地，对不上就留空让医生选
     const ward = hint.wardId ? wardStats.value.find(w => w.wardId === hint.wardId) : null
     form.value.wardId = ward && form.value.baseId && ward.baseId === form.value.baseId ? ward.wardId : undefined
+    // 新增诊断选猫后：有当前用药/上次诊断用药就自动弹出供查看和沿用
+    if (!form.value.diagnosisId) {
+      openPreviousMeds(catId, true)
+    }
   })
 }
 
@@ -1529,8 +1631,144 @@ function todayStr() {
 const rxPlan = reactive({ startDate: todayStr(), days: 1 })
 const drugRows = computed(() => (form.value.items || []).filter(i => String(i.itemType) === '2'))
 const drugPlanOpen = ref(false)
-const drugPlanRow = reactive({ itemName: '', dosage: undefined, materialSpec: '', administration: '口服', periods: [], days: null, intervalMode: '1', intervalDays: 1 })
+const drugPlanRow = reactive({ itemName: '', dosage: undefined, materialSpec: '', administration: '口服', periods: [], days: null, intervalMode: '1', intervalDays: 1, startDate: null, priorDays: null })
 let drugPlanTarget = null
+
+// ---------------- 复诊：查看/沿用当前用药与上次诊断开的药 ----------------
+const prevMedsOpen = ref(false)
+const prevMedsLoading = ref(false)
+const prevActiveDrugs = ref([])
+const prevLastDiagnosis = ref(null)
+// key -> { checked, addDays }
+const prevSelected = ref({})
+
+function activeKey(d) {
+  return 'a:' + d.prescriptionId + ':' + d.drugName
+}
+function lastKey(d) {
+  return 'l:' + (d.prescriptionId || 0) + ':' + d.drugName
+}
+function isDrugActive(drugName) {
+  return prevActiveDrugs.value.some(d => d.drugName === drugName)
+}
+function prevPlanText(d) {
+  const parts = []
+  if (d.dosage) parts.push(d.dosage)
+  if (d.administration) parts.push(d.administration)
+  const periods = Array.isArray(d.periods) ? d.periods : []
+  if (periods.length) parts.push(periods.join(','))
+  if (Number(d.intervalDays) > 1) parts.push(`每${d.intervalDays}天1次`)
+  return parts.join(' · ')
+}
+const prevSelectableKeys = computed(() => Object.keys(prevSelected.value || {}))
+const prevSelectedCount = computed(() => prevSelectableKeys.value.filter(k => prevSelected.value[k] && prevSelected.value[k].checked).length)
+const prevSelectAll = computed({
+  get: () => prevSelectableKeys.value.length > 0 && prevSelectedCount.value === prevSelectableKeys.value.length,
+  set: val => {
+    prevSelectableKeys.value.forEach(k => {
+      if (prevSelected.value[k]) prevSelected.value[k].checked = val
+    })
+  }
+})
+const prevIndeterminate = computed(() => prevSelectedCount.value > 0 && prevSelectedCount.value < prevSelectableKeys.value.length)
+
+async function openPreviousMeds(catId, auto = false) {
+  if (!catId) return
+  prevMedsOpen.value = true
+  prevMedsLoading.value = true
+  prevActiveDrugs.value = []
+  prevLastDiagnosis.value = null
+  prevSelected.value = {}
+  try {
+    const [res] = await Promise.all([getPreviousMedications(catId), loadCatalog()])
+    const data = (res && res.data) || {}
+    const active = data.activeDrugs || []
+    const last = data.lastDiagnosis || null
+    const lastDrugs = (last && last.drugs) || []
+    const activeNames = new Set(active.map(d => d.drugName))
+    const sel = {}
+    active.forEach(d => {
+      sel[activeKey(d)] = { checked: true, addDays: 0 }
+    })
+    lastDrugs.forEach(d => {
+      if (!activeNames.has(d.drugName)) {
+        sel[lastKey(d)] = { checked: false, addDays: 0 }
+      }
+    })
+    prevSelected.value = sel
+    prevActiveDrugs.value = active
+    prevLastDiagnosis.value = last
+    // 自动弹出时：既没有在用也没上次用药就不打扰
+    if (auto && !active.length && !lastDrugs.length) {
+      prevMedsOpen.value = false
+    }
+  } catch (e) {
+    if (auto) prevMedsOpen.value = false
+  } finally {
+    prevMedsLoading.value = false
+  }
+}
+
+function buildCarriedRow(d, startDate, days, priorDays) {
+  const c = catalogLeaves.value.find(l => String(l.itemName || '').trim() === String(d.drugName || '').trim()) || {}
+  const periods = Array.isArray(d.periods) ? d.periods : []
+  const row = {
+    itemId: c.itemId,
+    itemName: d.drugName,
+    itemType: '2',
+    materialId: c.materialId !== undefined ? c.materialId : d.materialId,
+    materialName: c.materialName || d.materialName,
+    materialSpec: c.materialSpec,
+    unit: c.unit,
+    price: Number(c.price || 0),
+    quantity: Number(d.stockQty || 1) || 1,
+    usageNote: d.usageNote,
+    stock: c.stock,
+    dosage: d.dosage,
+    administration: d.administration || DRUG_DEFAULT.administration,
+    periods: periods.length ? [...periods] : DRUG_DEFAULT.periods(),
+    days: days || null,
+    intervalDays: Number(d.intervalDays) || 1,
+    startDate: startDate || null,
+    priorDays
+  }
+  row.amount = Number(itemAmount(row).toFixed(2))
+  return row
+}
+
+function confirmCarryPrevious() {
+  const sel = prevSelected.value || {}
+  const carried = []
+  prevActiveDrugs.value.forEach(d => {
+    const s = sel[activeKey(d)]
+    if (!s || !s.checked) return
+    const oldTotal = Number(d.days || 1)
+    const addDays = Math.max(0, Number(s.addDays || 0))
+    carried.push(buildCarriedRow(d, d.startDate, oldTotal + addDays, oldTotal))
+  })
+  const lastDrugs = (prevLastDiagnosis.value && prevLastDiagnosis.value.drugs) || []
+  lastDrugs.forEach(d => {
+    if (isDrugActive(d.drugName)) return
+    const s = sel[lastKey(d)]
+    if (!s || !s.checked) return
+    // 已停用/已结束的药重新启用：从今天重新开始，按原疗程天数
+    carried.push(buildCarriedRow(d, todayStr(), Number(d.days || 1), null))
+  })
+  if (!carried.length) {
+    prevMedsOpen.value = false
+    return
+  }
+  const items = [...(form.value.items || [])]
+  carried.forEach(row => {
+    const idx = items.findIndex(it => String(it.itemType) === '2' && String(it.itemName || '').trim() === String(row.itemName || '').trim())
+    if (idx >= 0) items.splice(idx, 1, row)
+    else items.push(row)
+  })
+  form.value.items = items
+  syncCheckItemsText()
+  prevMedsOpen.value = false
+  proxy.$modal.msgSuccess(`已带入 ${carried.length} 味药，可在「检查项目及用药」里继续调整`)
+}
 
 // 「检查项目及用药」那一栏：有明细就列出药名，只有历史手写内容时原样显示那段文字
 const itemPickerText = computed(() => {
@@ -1556,6 +1794,8 @@ function openDrugPlan(row) {
   drugPlanRow.administration = row.administration || DRUG_DEFAULT.administration
   drugPlanRow.periods = [...(row.periods || [])]
   drugPlanRow.days = row.days || null
+  drugPlanRow.startDate = row.startDate || null
+  drugPlanRow.priorDays = row.priorDays !== null && row.priorDays !== undefined ? Number(row.priorDays) : null
   // 2/3 天有现成选项，其余非 1 的间隔落到「自定义」
   const interval = Number(row.intervalDays) > 1 ? Number(row.intervalDays) : 1
   drugPlanRow.intervalDays = interval
@@ -1581,7 +1821,9 @@ function saveDrugPlan() {
     periods: [...drugPlanRow.periods],
     // 空了就存 null，后端按处方默认天数展开
     days: drugPlanRow.days || null,
-    intervalDays: interval
+    intervalDays: interval,
+    startDate: drugPlanRow.startDate || null,
+    priorDays: drugPlanRow.priorDays !== null && drugPlanRow.priorDays !== undefined ? Number(drugPlanRow.priorDays) : null
   })
   drugPlanOpen.value = false
 }
@@ -1593,12 +1835,19 @@ function drugPlanText(row) {
     return '待设置时段'
   }
   const parts = []
+  if (row.startDate) parts.push(`${String(row.startDate).slice(5)}起`)
   if (row.dosage) parts.push(row.dosage)
   if (row.administration) parts.push(row.administration)
   parts.push(periods)
   if (Number(row.intervalDays) > 1) parts.push(`每${row.intervalDays}天1次`)
-  // 只有跟默认不一样才标出来，避免每条都挂一串「15天」把列撑爆
-  if (row.days && Number(row.days) !== Number(rxPlan.days)) parts.push(`${row.days}天`)
+  if (row.priorDays !== null && row.priorDays !== undefined) {
+    const total = Number(row.days || 0)
+    const add = Math.max(0, total - Number(row.priorDays))
+    parts.push(`共${total}天(续${add}天)`)
+  } else if (row.days && Number(row.days) !== Number(rxPlan.days)) {
+    // 只有跟默认不一样才标出来，避免每条都挂一串「15天」把列撑爆
+    parts.push(`${row.days}天`)
+  }
   return parts.join(' · ')
 }
 
@@ -1626,7 +1875,9 @@ function applyPrescriptionToItems(p) {
       administration: pi.administration || DRUG_DEFAULT.administration,
       periods,
       days: pi.days || null,
-      intervalDays: pi.intervalDays || 1
+      intervalDays: pi.intervalDays || 1,
+      startDate: pi.startDate ? String(pi.startDate).slice(0, 10) : null,
+      priorDays: pi.priorDays !== null && pi.priorDays !== undefined ? Number(pi.priorDays) : null
     })
   })
 }
@@ -1660,6 +1911,8 @@ function syncPrescription() {
       timePeriods: (d.periods || []).join(','),
       days: d.days || null,
       intervalDays: d.intervalDays || 1,
+      startDate: d.startDate || null,
+      priorDays: d.priorDays !== null && d.priorDays !== undefined ? Number(d.priorDays) : null,
       usageNote: d.usageNote,
       materialId: d.materialId,
       materialName: d.materialName,
@@ -2154,5 +2407,96 @@ getWardStats()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 复诊：查看/沿用当前用药与上次诊断用药 */
+.prev-meds-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+.prev-meds-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.prev-meds-body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.prev-section {
+  margin-bottom: 14px;
+}
+.prev-section:last-child {
+  margin-bottom: 0;
+}
+.prev-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 6px;
+}
+.prev-count {
+  font-weight: normal;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.prev-empty {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  padding: 6px 0;
+}
+.prev-drug-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+.prev-drug-row:last-child {
+  border-bottom: none;
+}
+.prev-drug-main {
+  flex: 1;
+  min-width: 0;
+}
+.prev-drug-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.prev-drug-name {
+  font-weight: 600;
+}
+.prev-drug-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-top: 2px;
+}
+.prev-drug-extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.prev-drug-hint {
+  color: var(--el-text-color-secondary);
+}
+.prev-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 </style>

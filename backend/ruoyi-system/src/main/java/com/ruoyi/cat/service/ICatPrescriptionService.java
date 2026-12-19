@@ -20,6 +20,18 @@ public interface ICatPrescriptionService
 
     List<CatPrescription> selectCatPrescriptionList(CatPrescription query);
 
+    /** 这只猫当前进行中的处方（带明细），复诊弹窗用 */
+    List<CatPrescription> selectActiveWithItems(Long catId);
+
+    /**
+     * 保存复诊新方案前，把这只猫其它进行中的旧处方全部停用（未打卡任务撤掉，已完成保留）。
+     * 复诊里选中的药由新处方接续，没选中的视为停掉。
+     *
+     * @param catId              猫咪id
+     * @param keepPrescriptionId 本次正在保存的处方id（编辑已有诊断时排除自己），没有传 null
+     */
+    void stopOtherActivePrescriptions(Long catId, Long keepPrescriptionId);
+
     /**
      * 保存处方（新增或修改）
      * <p>

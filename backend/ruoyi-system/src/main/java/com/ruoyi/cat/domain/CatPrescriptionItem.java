@@ -40,6 +40,15 @@ public class CatPrescriptionItem
      * 不同药可以有各自的间隔；用药日当天仍按 timePeriods 打卡。
      */
     private Integer intervalDays;
+    /** 开始日期：每味药可单独指定，null 表示跟随处方开始日期 */
+    private java.util.Date startDate;
+    /**
+     * 续方前原疗程总天数（仅复诊沿用旧药时有值）。
+     * <p>
+     * days 存的是续开后的总天数（原天数 + 追加天数），费用只按新增的
+     * days - priorDays 计算，不重复收之前疗程的钱。
+     */
+    private Integer priorDays;
     /** 用法说明 */
     private String usageNote;
     /** 排序 */
@@ -148,6 +157,26 @@ public class CatPrescriptionItem
     public void setIntervalDays(Integer intervalDays)
     {
         this.intervalDays = intervalDays;
+    }
+
+    public java.util.Date getStartDate()
+    {
+        return startDate;
+    }
+
+    public void setStartDate(java.util.Date startDate)
+    {
+        this.startDate = startDate;
+    }
+
+    public Integer getPriorDays()
+    {
+        return priorDays;
+    }
+
+    public void setPriorDays(Integer priorDays)
+    {
+        this.priorDays = priorDays;
     }
 
     public String getUsageNote()

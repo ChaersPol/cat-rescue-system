@@ -99,6 +99,16 @@ public class CatDiagnosisController extends BaseController
     }
 
     /**
+     * 复诊选猫后弹窗数据：当前还在吃的药（进行中处方）+ 上次诊断开的药
+     */
+    @PreAuthorize("@ss.hasPermi('cat:diagnosis:list')")
+    @GetMapping("/previousMeds/{catId}")
+    public AjaxResult previousMeds(@PathVariable("catId") Long catId)
+    {
+        return success(diagnosisIdService.selectPreviousMeds(catId));
+    }
+
+    /**
      * 接诊医生候选：只返回「医生」角色的账号
      * <p>
      * 医生本人登录时前端直接显示自己的名字，只有超管/管理员才会用到这个下拉。
