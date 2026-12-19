@@ -18,9 +18,16 @@
       :file-list="fileList"
       :on-preview="handlePictureCardPreview"
       :class="{ hide: fileList.length >= limit, 'show-upload-time': showUploadTime }"
+      accept="image/*"
     >
       <el-icon class="avatar-uploader-icon"><plus /></el-icon>
     </el-upload>
+    <!-- 手机端：直接调起后置相机拍照，不用先进文件选择器再翻相册 -->
+    <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="camera-input" @change="onCameraChange" />
+    <div v-if="isMobile && !disabled" class="camera-bar">
+      <el-button type="primary" plain size="small" icon="Camera" :disabled="fileList.length >= limit" @click="triggerCamera">直接拍照</el-button>
+      <span class="camera-bar-tip">拍照/选图后自动压缩上传，也可点「+」从相册选择</span>
+    </div>
     <!-- 上传提示 -->
     <div class="el-upload__tip form-tip" v-if="showTip && !disabled">
       请上传
@@ -52,6 +59,7 @@ import { getToken } from "@/utils/auth"
 import { isExternal } from "@/utils/validate"
 import { deleteUploadFile } from "@/api/common"
 import { uploadTimeLabel } from "@/utils/photoTime"
+import { compressImageFile } from "@/utils/imageCompress"
 import Sortable from 'sortablejs'
 
 const props = defineProps({
@@ -117,6 +125,9 @@ const baseUrl = import.meta.env.VITE_APP_BASE_API
 const uploadImgUrl = ref(import.meta.env.VITE_APP_BASE_API + props.action) // 上传的图片服务器地址
 const headers = ref({ Authorization: "Bearer " + getToken() })
 const fileList = ref([])
+const cameraInput = ref(null)
+// 手机端才显示「直接拍照」按钮，电脑端保持原来的上传框
+const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
 const showTip = computed(
   () => props.isShowTip && (props.fileType || props.fileSize)
 )
@@ -143,7 +154,7 @@ watch(() => props.modelValue, val => {
 },{ deep: true, immediate: true })
 
 // 上传前loading加载
-function handleBeforeUpload(file) {
+async function handleBeforeUpload(file) {
   let isImg = false
   if (props.fileType.length) {
     let fileExtension = ""
@@ -175,6 +186,34 @@ function handleBeforeUpload(file) {
   }
   proxy.$modal.loading("正在上传图片，请稍候...")
   number.value++
+  // 返回压缩后的图片文件（el-upload 会用返回值替换原文件上传）；压缩失败则按原图上传
+  return await compressImageFile(file)
+}
+
+// 手机点「直接拍照」：拉起后置相机
+function triggerCamera() {
+  if (props.disabled || fileList.value.length >= props.limit) return
+  if (cameraInput.value) {
+    cameraInput.value.value = ''
+    cameraInput.value.click()
+  }
+}
+
+// 相机拍完：交给 el-upload 走同一套校验、压缩、上传、回显流程
+function onCameraChange(e) {
+  const input = e.target
+  const file = input.files && input.files[0]
+  input.value = ''
+  if (!file) return
+  if (props.disabled) return
+  if (fileList.value.length >= props.limit) {
+    handleExceed()
+    return
+  }
+  proxy.$refs.imageUpload.handleStart(file)
+  nextTick(() => {
+    proxy.$refs.imageUpload.submit()
+  })
 }
 
 // 文件个数超出
@@ -317,4 +356,19 @@ onMounted(() => {
   pointer-events: none;
   z-index: 2;
 } 
+
+.camera-input {
+  display: none;
+}
+.camera-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.camera-bar-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
 </style>
