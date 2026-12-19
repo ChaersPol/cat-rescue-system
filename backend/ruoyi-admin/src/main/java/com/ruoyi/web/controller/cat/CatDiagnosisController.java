@@ -49,6 +49,8 @@ public class CatDiagnosisController extends BaseController
     {
         startPage();
         List<CatDiagnosis> list = diagnosisIdService.selectCatDiagnosisList(diagnosisId);
+        // 顺手回填猫咪「名字（档案编号）」，列表不用再依赖前端缓存翻译
+        refNameFiller.fill(list);
         return getDataTable(list);
     }
 

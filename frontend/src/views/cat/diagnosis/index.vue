@@ -83,7 +83,7 @@
          <el-table-column label="猫咪" align="left" prop="catId" :min-width="isNarrow ? 158 : 180" :show-overflow-tooltip="!isNarrow">
             <template #default="scope">
                <div class="m-cat-line">
-                  <span>{{ catLabel(scope.row.catId) }}</span>
+                  <span>{{ scope.row.catRefName || catLabel(scope.row.catId) }}</span>
                   <!-- 窄屏没有「更正」列，标记挂到猫名后面，免得看不出这条改过 -->
                   <el-tag v-if="isNarrow && scope.row.correctionNote" size="small" type="warning" effect="plain" class="mobile-correct-tag">已更正</el-tag>
                </div>

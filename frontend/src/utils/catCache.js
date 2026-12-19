@@ -153,8 +153,27 @@ function createCache(loader, idKey, buildLabel, kinds, ttl = DEFAULT_TTL) {
   return { map, load, label, invalidate: () => { loadedAt = 0 } }
 }
 
+// 猫咪档案超过 500 只后只取一页会漏掉较早建档的老猫，导致页面把名字显示成 #id；
+// 这里分页把全部猫咪拉完（一般 1~2 页），保证任何列表都能翻译出名字。
+const CAT_PAGE_SIZE = 500
+const CAT_MAX_PAGES = 100
+
+async function loadAllCats() {
+  const rows = []
+  for (let pageNum = 1; pageNum <= CAT_MAX_PAGES; pageNum++) {
+    const res = await listCatProfile({ pageNum, pageSize: CAT_PAGE_SIZE })
+    const pageRows = (res && (res.rows || res.data)) || []
+    rows.push(...pageRows)
+    const total = res && res.total !== undefined && res.total !== null ? Number(res.total) : pageRows.length
+    if (!pageRows.length || pageRows.length < CAT_PAGE_SIZE || rows.length >= total) {
+      break
+    }
+  }
+  return { rows }
+}
+
 const catCache = createCache(
-  () => listCatProfile({ pageNum: 1, pageSize: 500 }),
+  loadAllCats,
   'catId',
   c => formatCatLabel(c.catName, c.archiveNo),
   [MASTER_KIND.CAT]
