@@ -2,6 +2,7 @@ package com.ruoyi.cat.domain;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.utils.StringUtils;
 
 /**
@@ -41,6 +42,7 @@ public class CatPrescriptionItem
      */
     private Integer intervalDays;
     /** 开始日期：每味药可单独指定，null 表示跟随处方开始日期 */
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private java.util.Date startDate;
     /**
      * 续方前原疗程总天数（仅复诊沿用旧药时有值）。
