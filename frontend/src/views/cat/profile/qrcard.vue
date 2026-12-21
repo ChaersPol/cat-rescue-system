@@ -13,8 +13,13 @@
           <el-input v-model="query.keyword" placeholder="名字 / 档案编号" clearable style="width: 180px" @keyup.enter="loadCats" />
         </el-form-item>
         <el-form-item label="基地">
-          <el-select v-model="query.baseId" placeholder="全部基地" clearable style="width: 160px" @change="loadCats">
+          <el-select v-model="query.baseId" placeholder="全部基地" clearable style="width: 160px" @change="onBaseFilterChange">
             <el-option v-for="b in baseList" :key="b.baseId" :label="b.baseName" :value="b.baseId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="所属房间">
+          <el-select v-model="query.wardId" placeholder="全部房间" clearable filterable style="width: 170px" @change="loadCats">
+            <el-option v-for="w in wardOptions" :key="w.wardId" :label="w.wardName" :value="w.wardId" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
@@ -199,6 +204,7 @@
 import { listCatProfile, listCatCards } from "@/api/cat/profile"
 import { listCatPhoto, addCatPhoto } from "@/api/cat/photo"
 import { listCatBase } from "@/api/cat/base"
+import { listCatWard } from "@/api/cat/ward"
 import { getToken } from "@/utils/auth"
 import { onMasterDataChanged, MASTER_KIND } from "@/utils/catCache"
 
@@ -209,6 +215,7 @@ const route = useRoute()
 const tableRef = ref(null)
 const catList = ref([])
 const baseList = ref([])
+const wardList = ref([])
 const selected = ref([])
 const printList = ref([])
 const checkAll = ref(false)
@@ -218,8 +225,22 @@ const query = reactive({
   // 用统一关键词搜：名字、档案编号都能命中（后端 keyword 还兼搜品种/性别/年龄）
   keyword: undefined,
   baseId: undefined,
+  wardId: undefined,
   status: undefined
 })
+
+// 选了基地就只列出该基地下的房间，避免跨基地选到对不上的组合
+const wardOptions = computed(() => {
+  if (!query.baseId) return wardList.value
+  return wardList.value.filter(w => w.baseId === query.baseId)
+})
+
+function onBaseFilterChange() {
+  if (query.wardId && !wardOptions.value.some(w => w.wardId === query.wardId)) {
+    query.wardId = undefined
+  }
+  loadCats()
+}
 
 const baseUrl = import.meta.env.VITE_APP_BASE_API
 
@@ -376,15 +397,22 @@ function dateOnly(t) {
 async function loadPhotosFor(catIds, force = false) {
   const ids = (catIds || []).filter(id => id && (force || !loadedCats.value[id]))
   if (!ids.length) return
-  await Promise.all(ids.map(async id => {
-    try {
-      const res = await listCatPhoto({ catId: id, fileType: '1', pageNum: 1, pageSize: 200 })
-      photoMap.value[id] = res.rows || []
-      loadedCats.value[id] = true
-    } catch (e) {
-      photoMap.value[id] = []
+  // 限制并发：全选几百只时不要同时打出几百个照片请求把后端拖死
+  const PHOTO_CONCURRENCY = 4
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++]
+      try {
+        const res = await listCatPhoto({ catId: id, fileType: '1', pageNum: 1, pageSize: 200 })
+        photoMap.value[id] = res.rows || []
+        loadedCats.value[id] = true
+      } catch (e) {
+        photoMap.value[id] = []
+      }
     }
-  }))
+  }
+  await Promise.all(Array.from({ length: Math.min(PHOTO_CONCURRENCY, ids.length) }, worker))
 }
 
 function openPicker(c) {
@@ -525,46 +553,119 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', syncZoom)
   window.removeEventListener('orientationchange', syncZoom)
+  if (previewTimer) clearTimeout(previewTimer)
+  if (previewAbort) previewAbort.abort()
 })
 
 function getBaseList() {
   listCatBase({ pageNum: 1, pageSize: 500 }).then(res => { baseList.value = res.rows || [] })
 }
 
+function getWardList() {
+  listCatWard({ pageNum: 1, pageSize: 500 }).then(res => {
+    wardList.value = (res.rows || []).filter(w => w.delFlag !== '2')
+  }).catch(() => {})
+}
+
 function handleSelectionChange(rows) {
   selected.value = rows
   indeterminate.value = rows.length > 0 && rows.length < catList.value.length
   checkAll.value = rows.length > 0 && rows.length === catList.value.length
-  // 勾选即实时刷新预览
+  // 批量勾选/路由自动选中期间先不请求，循环结束后统一刷新一次
+  if (suppressPreview) return
+  // 勾选即刷新预览（防抖，连续勾选只发最后一次）
   refreshPreview()
 }
 
 function handleCheckAll(val) {
-  tableRef.value && tableRef.value.clearSelection()
-  if (val) {
-    catList.value.forEach(row => tableRef.value.toggleRowSelection(row, true))
+  const table = tableRef.value
+  if (!table) return
+  suppressPreview = true
+  try {
+    table.clearSelection()
+    if (val) {
+      catList.value.forEach(row => table.toggleRowSelection(row, true))
+    }
+  } finally {
+    suppressPreview = false
+  }
+  refreshPreview(true)
+}
+
+// 勾选变化时更新打印预览（不调用 window.print）
+let previewSeq = 0
+let previewTimer = null
+let previewAbort = null
+let suppressPreview = false
+const CARD_BATCH_SIZE = 40
+const CARD_BATCH_CONCURRENCY = 2
+const CARD_REQUEST_TIMEOUT = 30000
+
+function refreshPreview(immediate = false) {
+  if (previewTimer) {
+    clearTimeout(previewTimer)
+    previewTimer = null
+  }
+  if (immediate) {
+    runRefreshPreview()
+  } else {
+    previewTimer = setTimeout(() => {
+      previewTimer = null
+      runRefreshPreview()
+    }, 300)
   }
 }
 
-// 勾选变化时实时更新打印预览（不调用 window.print）
-let previewSeq = 0
-function refreshPreview() {
+async function runRefreshPreview() {
   const rows = selected.value
+  const seq = ++previewSeq
+  // 取消上一次还没返回的请求，避免旧请求继续占着后端
+  if (previewAbort) {
+    previewAbort.abort()
+    previewAbort = null
+  }
   if (!rows.length) {
     printList.value = []
     return
   }
   const ids = rows.map(c => c.catId)
-  // 用序号防抖：全选会连续触发多次 selection-change，只认最后一次请求
-  const seq = ++previewSeq
-  listCatCards(ids).then(res => {
-    if (seq !== previewSeq) return
-    const order = new Map(ids.map((id, i) => [id, i]))
-    const list = (res.data || []).slice().sort((a, b) => (order.get(a.catId) ?? 0) - (order.get(b.catId) ?? 0))
+  const controller = new AbortController()
+  previewAbort = controller
+  try {
+    const list = await fetchCardsInBatches(ids, seq, controller.signal)
+    if (!list || seq !== previewSeq) return
     printList.value = list
     // 照片列表决定每张卡用哪张图，先拉回来，预览里的封面才是对的
     loadPhotosFor(ids)
-  })
+  } catch (e) {
+    // 被新请求取消的旧请求直接忽略；真正的超时/错误由 request 拦截器提示
+  } finally {
+    if (previewAbort === controller) previewAbort = null
+  }
+}
+
+/**
+ * 分批取卡片数据：全选几百只时单次请求不要太大，最多 2 批并发，返回后按勾选顺序合并
+ */
+async function fetchCardsInBatches(ids, seq, signal) {
+  const batches = []
+  for (let i = 0; i < ids.length; i += CARD_BATCH_SIZE) {
+    batches.push(ids.slice(i, i + CARD_BATCH_SIZE))
+  }
+  const results = new Array(batches.length)
+  let next = 0
+  const worker = async () => {
+    while (next < batches.length) {
+      const idx = next++
+      const res = await listCatCards(batches[idx], { timeout: CARD_REQUEST_TIMEOUT, signal })
+      if (seq !== previewSeq) return
+      results[idx] = res.data || []
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CARD_BATCH_CONCURRENCY, batches.length) }, worker))
+  if (seq !== previewSeq) return null
+  const order = new Map(ids.map((id, i) => [id, i]))
+  return results.flat().sort((a, b) => (order.get(a.catId) ?? 0) - (order.get(b.catId) ?? 0))
 }
 
 // 全站统一口径：各入口跳过来只做定位，绝不自动调起打印，一律由用户点「打印选中卡片」
@@ -624,17 +725,26 @@ function applyRouteCatIds() {
   if (!ids.length) return
   nextTick(() => {
     if (!tableRef.value) return
-    // 页面被 keep-alive 缓存，再次跳进来时先清掉上一次的勾选，只留这一只
-    tableRef.value.clearSelection()
-    catList.value.forEach(row => {
-      if (ids.includes(row.catId)) {
-        tableRef.value.toggleRowSelection(row, true)
-      }
-    })
+    const table = tableRef.value
+    // 批量勾选期间静默，循环结束只刷新一次预览，避免每勾一只发一次 /cards 请求
+    suppressPreview = true
+    try {
+      // 页面被 keep-alive 缓存，再次跳进来时先清掉上一次的勾选，只留这次带过来的
+      table.clearSelection()
+      catList.value.forEach(row => {
+        if (ids.includes(row.catId)) {
+          table.toggleRowSelection(row, true)
+        }
+      })
+    } finally {
+      suppressPreview = false
+    }
+    refreshPreview(true)
   })
 }
 
 getBaseList()
+getWardList()
 loadCats().then(() => applyRouteCatIds())
 
 // key 只到 path，同一路径换 catIds 组件不会重建，必须监听路由重新勾选

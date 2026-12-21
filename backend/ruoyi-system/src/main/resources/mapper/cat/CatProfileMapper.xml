@@ -222,6 +222,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                                        and d2.item_name = pi.drug_name)
          where pc.del_flag = '0'
            and pc.status = '0'
+           <!-- 疗程已经吃完的明细不再显示：最后用药日 = 开始日 + (天数-1)/间隔 天；
+                最后一天是今天仍显示，过了今天就隐藏（不自动改处方状态，历史/提醒/库存不受影响） -->
+           and date_add(coalesce(pi.start_date, pc.start_date),
+                        interval floor((greatest(ifnull(pi.days, ifnull(pc.days, 1)), 1) - 1)
+                                       / greatest(ifnull(pi.interval_days, 1), 1)) day) &gt;= curdate()
            and pc.cat_id in
         <foreach item="id" collection="catIds" open="(" separator="," close=")">#{id}</foreach>
          order by pc.cat_id, pc.prescription_id desc, pi.sort, pi.item_id

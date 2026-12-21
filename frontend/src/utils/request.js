@@ -109,6 +109,10 @@ service.interceptors.response.use(res => {
     }
   },
   error => {
+    // 主动取消的请求（如勾选变化时取消上一次未返回的请求）不提示错误
+    if (axios.isCancel(error) || (error && error.code === 'ERR_CANCELED')) {
+      return Promise.reject(error)
+    }
     console.log('err' + error)
     let { message } = error
     if (message == "Network Error") {
