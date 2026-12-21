@@ -29,6 +29,7 @@
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="loadCats">搜索</el-button>
+          <el-button icon="RefreshLeft" @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
 
@@ -239,6 +240,22 @@ function onBaseFilterChange() {
   if (query.wardId && !wardOptions.value.some(w => w.wardId === query.wardId)) {
     query.wardId = undefined
   }
+  loadCats()
+}
+
+function resetSearch() {
+  query.keyword = undefined
+  query.baseId = undefined
+  query.wardId = undefined
+  query.status = undefined
+  // 清掉之前的勾选和预览，避免重置后还保留旧筛选下选中的猫
+  suppressPreview = true
+  try {
+    if (tableRef.value) tableRef.value.clearSelection()
+  } finally {
+    suppressPreview = false
+  }
+  refreshPreview(true)
   loadCats()
 }
 
