@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,7 @@ import com.ruoyi.cat.domain.CatMaterial;
 import com.ruoyi.cat.domain.CatMedication;
 import com.ruoyi.cat.domain.CatMedicationExec;
 import com.ruoyi.cat.domain.CatMedicationGroup;
+import com.ruoyi.cat.domain.CatPrescription;
 import com.ruoyi.cat.mapper.CatMaterialMapper;
 import com.ruoyi.cat.mapper.CatMedicationExecMapper;
 import com.ruoyi.cat.mapper.CatMedicationMapper;
@@ -84,11 +87,15 @@ public class CatMedicationServiceImpl implements ICatMedicationService
     /** 列表直接展示「药名 + 剂量 + 共N天 + 第几天」，助理不用展开也知道吃到哪一步 */
     private List<CatMedicationGroup> fillGroupSummaries(List<CatMedicationGroup> list)
     {
+        // 同一次请求里各组共用一份处方/处方链缓存：同一只猫连续几天多在同一张处方上，
+        // 不共享的话每页 10 组要重复查几十次同样的处方
+        Map<Long, CatPrescription> rxCache = new HashMap<>();
+        Map<String, List<Map<String, Object>>> chainCache = new HashMap<>();
         for (CatMedicationGroup group : list)
         {
             List<CatMedication> details = medicationIdMapper.selectGroupDetails(group.getCatId(), group.getUseDate(),
                     group.getTimePeriod() == null ? "" : group.getTimePeriod());
-            CatMedicationCourseService.CourseSummary summary = courseService.summarize(details);
+            CatMedicationCourseService.CourseSummary summary = courseService.summarize(details, rxCache, chainCache);
             group.setDrugPlans(summary.getPlansText());
             group.setDrugPlanLines(summary.getPlanLines());
             group.setCourseText(summary.getCourseText());

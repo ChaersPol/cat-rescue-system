@@ -210,14 +210,24 @@ public class CatMedicationCourseService
      */
     public CourseSummary summarize(List<CatMedication> details)
     {
+        return summarize(details, new HashMap<>(), new HashMap<>());
+    }
+
+    /**
+     * 一次请求里多组共用同一份处方缓存：同一只猫的连续几天往往挂在同一张处方上，
+     * 逐组各查一次库纯属浪费，翻页时这点开销占比不小。
+     *
+     * @param rxCache    处方缓存（prescriptionId → 处方），整次请求共用一个
+     * @param chainCache 处方链缓存（catId|药名|间隔 → 链），整次请求共用一个
+     */
+    public CourseSummary summarize(List<CatMedication> details, Map<Long, CatPrescription> rxCache,
+                                   Map<String, List<Map<String, Object>>> chainCache)
+    {
         CourseSummary summary = new CourseSummary();
         if (details == null || details.isEmpty())
         {
             return summary;
         }
-        Map<Long, CatPrescription> rxCache = new HashMap<>();
-        // 同药续方的处方链，按「药名|间隔」缓存，一组里同一味药只查一次库
-        Map<String, List<Map<String, Object>>> chainCache = new HashMap<>();
         List<String> plans = new ArrayList<>();
         Set<String> progresses = new LinkedHashSet<>();
         for (CatMedication detail : details)
@@ -246,7 +256,8 @@ public class CatMedicationCourseService
                     {
                         // 长期吃的药会续方：把同药、同间隔、日期首尾相接的处方串成一条链，
                         // 天数累加，第31天显示「第31天/共60天」；换药/断药/改间隔自然断开
-                        List<Map<String, Object>> chain = chainCache.computeIfAbsent(drug + "|" + interval,
+                        // key 必须带 catId：缓存会在一次请求里跨多只猫共享
+                        List<Map<String, Object>> chain = chainCache.computeIfAbsent(drug + "|" + interval + "|" + rx.getCatId(),
                                 k -> loadDrugChain(rx.getCatId(), drug));
                         // 每味药可单独设开始日期（复诊沿用的药保留原开始日期），进度从自己的开始日算
                         Date drugStart = itemStartDate(rx, drug);
