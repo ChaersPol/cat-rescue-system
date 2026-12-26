@@ -30,6 +30,13 @@
                <el-option label="已完成" value="1" />
             </el-select>
          </el-form-item>
+         <el-form-item v-if="viewMode === 'group'" label="药品提醒" prop="endingSoon">
+            <el-tooltip placement="top" content="只看今天及以后、某味药已到疗程最后 1-2 次剂量（列表红字）的记录，用来提前复诊或续药">
+               <el-select v-model="queryParams.endingSoon" placeholder="全部" clearable style="width: 170px" @change="handleQuery">
+                  <el-option label="近期到期（红标）" value="1" />
+               </el-select>
+            </el-tooltip>
+         </el-form-item>
          <el-form-item label="来源" prop="sourceType">
             <el-select v-model="queryParams.sourceType" placeholder="全部来源" clearable style="width: 130px" @change="handleQuery">
                <el-option label="手动录入" value="1" />
@@ -533,6 +540,7 @@ const data = reactive({
     useDate: undefined,
     timePeriod: undefined,
     execStatus: undefined,
+    endingSoon: undefined,
     drugName: undefined,
     dosage: undefined,
   },
@@ -617,6 +625,10 @@ function getList() {
 
 function onViewChange() {
   queryParams.value.pageNum = 1
+  // 明细视图一个药一行、没有红标，切过去时把「近期到期」摘掉，免得看着像没生效
+  if (viewMode.value !== 'group') {
+    queryParams.value.endingSoon = undefined
+  }
   getList()
 }
 
@@ -631,6 +643,7 @@ function resetQuery() {
   queryParams.value.assistantUserId = undefined
   queryParams.value.execStatus = undefined
   queryParams.value.timePeriod = undefined
+  queryParams.value.endingSoon = undefined
   handleQuery()
 }
 

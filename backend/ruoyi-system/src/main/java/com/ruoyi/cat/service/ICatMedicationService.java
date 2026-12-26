@@ -27,6 +27,14 @@ public interface ICatMedicationService
     /** 合并视图：同一只猫 + 同一天 + 同一时间段 一行 */
     public List<CatMedicationGroup> selectCatMedicationGroupList(CatMedicationGroup query);
 
+    /**
+     * 「近期到期」筛选：只留含疗程最后 1-2 次剂量（列表红字）的记录
+     * <p>
+     * 疗程进度是按每味药的处方链实时算出来的，SQL 里算不了，只能先取到合并视图的行再筛，
+     * 所以这里不分页，切页交给调用方。
+     */
+    public List<CatMedicationGroup> selectEndingSoonGroupList(CatMedicationGroup query);
+
     /** 合并视图展开：某一组的药品明细 */
     public List<CatMedication> selectGroupDetails(Long catId, Date useDate, String timePeriod);
 

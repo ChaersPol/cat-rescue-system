@@ -78,6 +78,8 @@ public class CatMedicationGroup extends BaseEntity
     private String sourceType;
     /** 筛选：只看某天（yyyy-MM-dd），手机端「今日待打卡」用 */
     private String useDateStr;
+    /** 筛选：1 = 只看含「疗程最后 1-2 次」药品的记录（即列表里红字那几条，非本表字段） */
+    private String endingSoon;
 
     /** 展开明细（非表字段，点开这一行才查） */
     private List<CatMedication> details;
@@ -310,6 +312,16 @@ public class CatMedicationGroup extends BaseEntity
     public void setUseDateStr(String useDateStr)
     {
         this.useDateStr = useDateStr;
+    }
+
+    public String getEndingSoon()
+    {
+        return endingSoon;
+    }
+
+    public void setEndingSoon(String endingSoon)
+    {
+        this.endingSoon = endingSoon;
     }
 
     public List<CatMedication> getDetails()

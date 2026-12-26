@@ -1,5 +1,6 @@
 package com.ruoyi.web.controller.cat;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,9 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.page.PageDomain;
 import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.common.core.page.TableSupport;
+import com.ruoyi.common.constant.HttpStatus;
+import com.ruoyi.common.core.text.Convert;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.cat.domain.CatMedication;
 import com.ruoyi.cat.domain.CatMedicationExec;
@@ -60,10 +66,43 @@ public class CatMedicationController extends BaseController
     @GetMapping("/group/list")
     public TableDataInfo groupList(CatMedicationGroup query)
     {
+        // 「近期到期」能不能到点要看每味药的疗程进度，SQL 里算不出来，
+        // 这一支不走 PageHelper：先按筛选条件取全，再筛红标，最后自己切页
+        if ("1".equals(query.getEndingSoon()))
+        {
+            return endingSoonTable(query);
+        }
         startPage();
         List<CatMedicationGroup> list = medicationIdService.selectCatMedicationGroupList(query);
         refNameFiller.fill(list);
         return getDataTable(list);
+    }
+
+    /**
+     * 近期到期（列表红字那几条）：没选日期时默认只看今天及以后，
+     * 否则早吃完的历史记录也带红标，一股脑捞出来反而没法用；
+     * 用户自己选了日期区间就按他选的来，方便回查当时快到期的药。
+     */
+    private TableDataInfo endingSoonTable(CatMedicationGroup query)
+    {
+        boolean noRange = StringUtils.isEmpty(Convert.toStr(query.getParams().get("beginTime")))
+                && StringUtils.isEmpty(Convert.toStr(query.getParams().get("endTime")));
+        if (noRange)
+        {
+            query.getParams().put("beginTime", DateUtils.getDate());
+        }
+        List<CatMedicationGroup> hits = medicationIdService.selectEndingSoonGroupList(query);
+        PageDomain pageDomain = TableSupport.buildPageRequest();
+        int pageNum = pageDomain.getPageNum() == null || pageDomain.getPageNum() < 1 ? 1 : pageDomain.getPageNum();
+        int pageSize = pageDomain.getPageSize() == null || pageDomain.getPageSize() < 1 ? 10 : pageDomain.getPageSize();
+        int from = Math.min((pageNum - 1) * pageSize, hits.size());
+        int to = Math.min(from + pageSize, hits.size());
+        List<CatMedicationGroup> rows = new ArrayList<>(hits.subList(from, to));
+        refNameFiller.fill(rows);
+        TableDataInfo table = new TableDataInfo(rows, hits.size());
+        table.setCode(HttpStatus.SUCCESS);
+        table.setMsg("查询成功");
+        return table;
     }
 
     /** 合并视图展开：某一组（猫 + 日期 + 时间段）的药品明细 */
