@@ -72,8 +72,18 @@ public class CatMedicationServiceImpl implements ICatMedicationService
     @Override
     public List<CatMedicationGroup> selectCatMedicationGroupList(CatMedicationGroup query)
     {
-        List<CatMedicationGroup> list = medicationIdMapper.selectCatMedicationGroupList(query);
-        // 列表直接展示「药名 + 剂量 + 共N天 + 第几天」，助理不用展开也知道吃到哪一步
+        return fillGroupSummaries(medicationIdMapper.selectCatMedicationGroupList(query));
+    }
+
+    @Override
+    public List<CatMedicationGroup> selectEndingSoonGroupList(CatMedicationGroup query)
+    {
+        return fillGroupSummaries(medicationIdMapper.selectEndingSoonGroupList(query));
+    }
+
+    /** 列表直接展示「药名 + 剂量 + 共N天 + 第几天」，助理不用展开也知道吃到哪一步 */
+    private List<CatMedicationGroup> fillGroupSummaries(List<CatMedicationGroup> list)
+    {
         for (CatMedicationGroup group : list)
         {
             List<CatMedication> details = medicationIdMapper.selectGroupDetails(group.getCatId(), group.getUseDate(),

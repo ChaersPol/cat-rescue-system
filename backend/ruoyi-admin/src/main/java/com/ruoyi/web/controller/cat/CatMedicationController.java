@@ -62,14 +62,18 @@ public class CatMedicationController extends BaseController
     @GetMapping("/group/list")
     public TableDataInfo groupList(CatMedicationGroup query)
     {
-        // 「近期到期」：条件在 SQL 里筛（mapper 的 endingSoon），照常分页，
-        // 只对当前页 10 行算疗程进度，数据量再大也不会拖住页面
+        startPage();
+        List<CatMedicationGroup> list;
         if ("1".equals(query.getEndingSoon()))
         {
+            // 近期到期：筛选条件在 SQL 里一次算完，照常分页，只对当前页 10 行算疗程进度
             applyEndingSoonRange(query);
+            list = medicationIdService.selectEndingSoonGroupList(query);
         }
-        startPage();
-        List<CatMedicationGroup> list = medicationIdService.selectCatMedicationGroupList(query);
+        else
+        {
+            list = medicationIdService.selectCatMedicationGroupList(query);
+        }
         refNameFiller.fill(list);
         return getDataTable(list);
     }

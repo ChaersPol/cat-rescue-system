@@ -27,6 +27,9 @@ public interface ICatMedicationService
     /** 合并视图：同一只猫 + 同一天 + 同一时间段 一行 */
     public List<CatMedicationGroup> selectCatMedicationGroupList(CatMedicationGroup query);
 
+    /** 合并视图 · 近期到期（列表红字）：只出含「最后 1-2 次剂量」药品的组 */
+    public List<CatMedicationGroup> selectEndingSoonGroupList(CatMedicationGroup query);
+
     /** 合并视图展开：某一组的药品明细 */
     public List<CatMedication> selectGroupDetails(Long catId, Date useDate, String timePeriod);
 

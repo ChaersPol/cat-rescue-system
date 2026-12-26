@@ -41,6 +41,9 @@ public interface CatMedicationMapper
     /** 合并视图：按「猫 + 日期 + 时间段」分组分页查询 */
     public List<CatMedicationGroup> selectCatMedicationGroupList(CatMedicationGroup query);
 
+    /** 合并视图 · 近期到期：只出「某味药只剩最后 1-2 次」的组，条件在 SQL 里一次算完 */
+    public List<CatMedicationGroup> selectEndingSoonGroupList(CatMedicationGroup query);
+
     /** 合并视图展开：查某一组（猫 + 日期 + 时间段）的药品明细 */
     public List<CatMedication> selectGroupDetails(@Param("catId") Long catId,
                                                   @Param("useDate") Date useDate,

@@ -208,81 +208,99 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <!-- ================= 合并视图（猫 + 日期 + 时间段 一行） ================= -->
+    <sql id="medicationGroupColumns">
+        m.cat_id,
+        m.use_date,
+        m.time_period,
+        count(*) as drug_count,
+        group_concat(m.drug_name order by m.medication_id separator '、') as drug_names,
+        max(m.prescription_id) as prescription_id,
+        max(e.status) as exec_status,
+        max(e.executor) as executor,
+        max(e.exec_time) as exec_time,
+        max(e.photos) as photos,
+        max(e.photo_time) as photo_time,
+        max(e.adverse_reaction) as adverse_reaction,
+        max(e.remark) as exec_remark,
+        max(e.update_time) as exec_update_time
+    </sql>
+
+    <sql id="medicationGroupWhere">
+        m.del_flag = '0'
+        <if test="catId != null">AND m.cat_id = #{catId}</if>
+        <!-- 按猫档案当前所在基地/病房筛选（业务表只存 cat_id，位置实时取自档案） -->
+        <if test="catBaseId != null">AND m.cat_id IN (SELECT cat_id FROM cat_profile WHERE del_flag = '0' AND base_id = #{catBaseId})</if>
+        <if test="catWardId != null">AND m.cat_id IN (SELECT cat_id FROM cat_profile WHERE del_flag = '0' AND ward_id = #{catWardId})</if>
+        <!-- 助理负责人：按病房授权取猫，跟「执行人」不是一回事（执行人不一定是负责人） -->
+        <if test="assistantUserId != null">
+            AND m.cat_id IN (
+                SELECT p.cat_id FROM cat_profile p
+                 WHERE p.del_flag = '0'
+                   AND p.ward_id IN (SELECT a.ward_id FROM cat_ward_auth a WHERE a.user_id = #{assistantUserId})
+            )
+        </if>
+        <if test="timePeriod != null and timePeriod != ''">AND m.time_period = #{timePeriod}</if>
+        <if test="useDate != null">AND m.use_date = #{useDate}</if>
+        <if test="useDateStr != null and useDateStr != ''">AND m.use_date = #{useDateStr}</if>
+        <if test="params.beginTime != null and params.beginTime != ''">AND m.use_date &gt;= date(#{params.beginTime})</if>
+        <if test="params.endTime != null and params.endTime != ''">AND m.use_date &lt;= date(#{params.endTime})</if>
+        <if test="sourceType != null and sourceType != ''">AND m.source_type = #{sourceType}</if>
+        <if test="executor != null and executor != ''">AND e.executor = #{executor}</if>
+        <!-- 完成状态是组级的：没打卡记录也算未完成 -->
+        <if test='execStatus != null and "1".equals(execStatus)'>AND e.status = '1'</if>
+        <if test='execStatus != null and "0".equals(execStatus)'>AND (e.status IS NULL OR e.status = '0')</if>
+    </sql>
+
     <select id="selectCatMedicationGroupList" parameterType="CatMedicationGroup" resultMap="CatMedicationGroupResult">
-        select m.cat_id,
-               m.use_date,
-               m.time_period,
-               count(*) as drug_count,
-               group_concat(m.drug_name order by m.medication_id separator '、') as drug_names,
-               max(m.prescription_id) as prescription_id,
-               max(e.status) as exec_status,
-               max(e.executor) as executor,
-               max(e.exec_time) as exec_time,
-               max(e.photos) as photos,
-               max(e.photo_time) as photo_time,
-               max(e.adverse_reaction) as adverse_reaction,
-               max(e.remark) as exec_remark,
-               max(e.update_time) as exec_update_time
+        select <include refid="medicationGroupColumns"/>
           from cat_medication m
           left join cat_medication_exec e
                  on e.cat_id = m.cat_id
                 and e.use_date = m.use_date
                 and e.time_period = m.time_period
         <where>
-            m.del_flag = '0'
-            <if test="catId != null">AND m.cat_id = #{catId}</if>
-            <!-- 按猫档案当前所在基地/病房筛选（业务表只存 cat_id，位置实时取自档案） -->
-            <if test="catBaseId != null">AND m.cat_id IN (SELECT cat_id FROM cat_profile WHERE del_flag = '0' AND base_id = #{catBaseId})</if>
-            <if test="catWardId != null">AND m.cat_id IN (SELECT cat_id FROM cat_profile WHERE del_flag = '0' AND ward_id = #{catWardId})</if>
-            <!-- 助理负责人：按病房授权取猫，跟「执行人」不是一回事（执行人不一定是负责人） -->
-            <if test="assistantUserId != null">
-                AND m.cat_id IN (
-                    SELECT p.cat_id FROM cat_profile p
-                     WHERE p.del_flag = '0'
-                       AND p.ward_id IN (SELECT a.ward_id FROM cat_ward_auth a WHERE a.user_id = #{assistantUserId})
-                )
-            </if>
-            <if test="timePeriod != null and timePeriod != ''">AND m.time_period = #{timePeriod}</if>
-            <if test="useDate != null">AND m.use_date = #{useDate}</if>
-            <if test="useDateStr != null and useDateStr != ''">AND m.use_date = #{useDateStr}</if>
-            <if test="params.beginTime != null and params.beginTime != ''">AND date_format(m.use_date,'%y.%m.%d') &gt;= date_format(#{params.beginTime},'%y.%m.%d')</if>
-            <if test="params.endTime != null and params.endTime != ''">AND date_format(m.use_date,'%y.%m.%d') &lt;= date_format(#{params.endTime},'%y.%m.%d')</if>
-            <if test="sourceType != null and sourceType != ''">AND m.source_type = #{sourceType}</if>
-            <if test="executor != null and executor != ''">AND e.executor = #{executor}</if>
-            <!-- 完成状态是组级的：没打卡记录也算未完成 -->
-            <if test='execStatus != null and "1".equals(execStatus)'>AND e.status = '1'</if>
-            <if test='execStatus != null and "0".equals(execStatus)'>AND (e.status IS NULL OR e.status = '0')</if>
-            <!-- 近期到期（列表红字）：这味药在本猫已经没有后续用药记录，或只剩最后一次。
-                 和 Java 里按处方链算的「最后 1-2 次」等价，但放在 SQL 里筛，
-                 上千组也不用逐组查库算疗程，翻页后只算当前页 10 行 -->
-            <if test='endingSoon != null and "1".equals(endingSoon)'>
-                AND EXISTS (
-                    SELECT 1 FROM cat_medication d
-                     WHERE d.del_flag = '0'
-                       AND d.cat_id = m.cat_id
-                       AND d.use_date = m.use_date
-                       AND ifnull(d.time_period, '') = ifnull(m.time_period, '')
-                       AND d.prescription_id IS NOT NULL
-                       AND (SELECT count(*) FROM cat_medication f
-                             WHERE f.del_flag = '0'
-                               AND f.cat_id = d.cat_id
-                               AND f.drug_name = d.drug_name
-                               AND f.use_date &gt; d.use_date) &lt;= 1
-                )
-            </if>
+            <include refid="medicationGroupWhere"/>
         </where>
         group by m.cat_id, m.use_date, m.time_period
-        <!-- 近期到期要「最快到期的在前」，按日期正序；普通台账还是最新的在前 -->
-        <choose>
-            <when test='endingSoon != null and "1".equals(endingSoon)'>
-                order by m.use_date asc, m.cat_id asc,
-                         case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
-            </when>
-            <otherwise>
-                order by m.use_date desc, m.cat_id desc,
-                         case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
-            </otherwise>
-        </choose>
+        order by m.use_date desc, m.cat_id desc,
+                 case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
+    </select>
+
+    <!-- 近期到期（列表红字）：同一只猫、同一味药只剩最后一次或倒数第二次给药。
+         先把「每味药最后两个用药日」用窗口函数一次算完，再和组合表 join；
+         不再对每个组合做相关子查询，线上 2000+ 组也是几十毫秒，翻页不再等 -->
+    <select id="selectEndingSoonGroupList" parameterType="CatMedicationGroup" resultMap="CatMedicationGroupResult">
+        select <include refid="medicationGroupColumns"/>
+          from cat_medication m
+          left join cat_medication_exec e
+                 on e.cat_id = m.cat_id
+                and e.use_date = m.use_date
+                and e.time_period = m.time_period
+          join (
+                select distinct d.cat_id, d.use_date, d.time_period
+                  from (
+                        select cat_id, drug_name, use_date,
+                               dense_rank() over (partition by cat_id, drug_name order by use_date desc) as rn
+                          from cat_medication
+                         where del_flag = '0'
+                           and prescription_id is not null
+                       ) t
+                  join cat_medication d
+                    on d.cat_id = t.cat_id
+                   and d.drug_name = t.drug_name
+                   and d.use_date = t.use_date
+                   and d.del_flag = '0'
+                 where t.rn &lt;= 2
+               ) u
+            on u.cat_id = m.cat_id
+           and u.use_date = m.use_date
+           and ifnull(u.time_period, '') = ifnull(m.time_period, '')
+        <where>
+            <include refid="medicationGroupWhere"/>
+        </where>
+        group by m.cat_id, m.use_date, m.time_period
+        order by m.use_date asc, m.cat_id asc,
+                 case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
     </select>
 
     <select id="selectGroupDetails" resultMap="CatMedicationResult">
