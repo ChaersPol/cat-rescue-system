@@ -252,10 +252,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <!-- 完成状态是组级的：没打卡记录也算未完成 -->
             <if test='execStatus != null and "1".equals(execStatus)'>AND e.status = '1'</if>
             <if test='execStatus != null and "0".equals(execStatus)'>AND (e.status IS NULL OR e.status = '0')</if>
+            <!-- 近期到期（列表红字）：这味药在本猫已经没有后续用药记录，或只剩最后一次。
+                 和 Java 里按处方链算的「最后 1-2 次」等价，但放在 SQL 里筛，
+                 上千组也不用逐组查库算疗程，翻页后只算当前页 10 行 -->
+            <if test='endingSoon != null and "1".equals(endingSoon)'>
+                AND EXISTS (
+                    SELECT 1 FROM cat_medication d
+                     WHERE d.del_flag = '0'
+                       AND d.cat_id = m.cat_id
+                       AND d.use_date = m.use_date
+                       AND ifnull(d.time_period, '') = ifnull(m.time_period, '')
+                       AND d.prescription_id IS NOT NULL
+                       AND (SELECT count(*) FROM cat_medication f
+                             WHERE f.del_flag = '0'
+                               AND f.cat_id = d.cat_id
+                               AND f.drug_name = d.drug_name
+                               AND f.use_date &gt; d.use_date) &lt;= 1
+                )
+            </if>
         </where>
         group by m.cat_id, m.use_date, m.time_period
-        order by m.use_date desc, m.cat_id desc,
-                 case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
+        <!-- 近期到期要「最快到期的在前」，按日期正序；普通台账还是最新的在前 -->
+        <choose>
+            <when test='endingSoon != null and "1".equals(endingSoon)'>
+                order by m.use_date asc, m.cat_id asc,
+                         case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
+            </when>
+            <otherwise>
+                order by m.use_date desc, m.cat_id desc,
+                         case m.time_period when '早' then 1 when '中' then 2 when '晚' then 3 else 9 end
+            </otherwise>
+        </choose>
     </select>
 
     <select id="selectGroupDetails" resultMap="CatMedicationResult">

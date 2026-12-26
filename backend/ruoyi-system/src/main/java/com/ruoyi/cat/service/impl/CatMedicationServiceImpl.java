@@ -6,7 +6,6 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,38 +84,6 @@ public class CatMedicationServiceImpl implements ICatMedicationService
             group.setCourseText(summary.getCourseText());
         }
         return list;
-    }
-
-    @Override
-    public List<CatMedicationGroup> selectEndingSoonGroupList(CatMedicationGroup query)
-    {
-        List<CatMedicationGroup> hits = new ArrayList<>();
-        for (CatMedicationGroup group : selectCatMedicationGroupList(query))
-        {
-            if (hasEndingSoonDrug(group))
-            {
-                hits.add(group);
-            }
-        }
-        return hits;
-    }
-
-    /** 这一组里有没有哪味药已经到最后 1-2 次剂量（就是列表里标红的那几行） */
-    private boolean hasEndingSoonDrug(CatMedicationGroup group)
-    {
-        List<Map<String, Object>> lines = group.getDrugPlanLines();
-        if (lines == null || lines.isEmpty())
-        {
-            return false;
-        }
-        for (Map<String, Object> line : lines)
-        {
-            if (Boolean.TRUE.equals(line.get("urgent")))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override
